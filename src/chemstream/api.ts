@@ -25,6 +25,15 @@ import {
 } from "@/lib/vip/codes";
 import { redeemVipCodeTx } from "@/lib/vip/redeem.server";
 import { normalizeChatDraft } from "@/lib/chat/policy";
+import { composeOgTitle, ogImageHref, sanitizeOriginalTitle } from "@/lib/og/og-core";
+import { getSiteConfig } from "@/lib/seo/config";
+import {
+  backfillStatus,
+  cancelBackfill,
+  enqueueOgImage,
+  ogStatusFor,
+  startBackfill,
+} from "@/lib/og/og-queue.server";
 import { maskIp, ONLINE_WINDOW_MS } from "@/lib/presence/presence";
 import {
   enforceMemoryRateLimit,
@@ -349,6 +358,7 @@ type Flat = {
   audio: string;
   score: number;
   poster: string;
+  original_title: string | null;
   blurb: string;
   synopsis: string;
   parent_cat: string;
@@ -390,6 +400,7 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
         audio: row.audio ? row.audio.split(",").filter(Boolean) : [],
         score: Number(row.score),
         poster: row.poster,
+        originalTitle: row.original_title || "",
         desc: row.blurb,
         full: row.synopsis,
         parentCat: row.parent_cat,
@@ -451,7 +462,8 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
 
 const TITLE_SQL = `
   select t.id, t.slug, t.title, t.year, t.kind, t.region, t.cat, t.genre, t.vip, t.price,
-         t.audio, t.score, t.poster, t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
+         t.audio, t.score, t.poster, coalesce(t.original_title, '') as original_title,
+         t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
          e.id as ep_id, e.no as ep_no, e.dur, e.src, e.subtitle,
          coalesce(e.source_type, 'url') as source_type, coalesce(e.fallback_url, '') as fallback_url,
          coalesce(e.hdd_key, '') as hdd_key, coalesce(e.storage_key, '') as storage_key,
@@ -832,6 +844,7 @@ export type TitleInput = {
   audio: string;
   score: number;
   poster: string;
+  originalTitle?: string;
   blurb: string;
   synopsis: string;
   parentCat: string;
@@ -861,6 +874,7 @@ export const saveTitle = createServerFn({ method: "POST" })
       vip: Boolean(input.vip),
       audio: clampText(input.audio, 300),
       poster: poster ? (resolveSrc(poster) || "") : "",
+      originalTitle: sanitizeOriginalTitle(input.originalTitle),
       blurb: clampText(input.blurb, 1000),
       synopsis: clampText(input.synopsis, 8000),
       kind: clampText(input.kind, 40) || "หนัง",
@@ -879,7 +893,9 @@ export const saveTitle = createServerFn({ method: "POST" })
     const taken = await sql<{ id: number }>`select id from titles where slug = ${data.slug}`;
     if (taken[0] && taken[0].id !== data.id) throw new Error("slug นี้ถูกใช้แล้ว");
     if (data.id) {
-      const prev = await sql<{ slug: string }>`select slug from titles where id = ${data.id}`;
+      const prev = await sql<{ slug: string; poster: string | null; original_title: string | null }>`
+        select slug, poster, original_title from titles where id = ${data.id}
+      `;
       if (!prev[0]) throw new Error("ไม่พบเรื่องนี้");
       if (prev[0].slug !== data.slug) {
         await sql`
@@ -894,7 +910,8 @@ export const saveTitle = createServerFn({ method: "POST" })
           region = ${data.region}, cat = ${data.cat}, genre = ${data.genre}, vip = ${data.vip},
           price = ${data.price}, audio = ${data.audio}, score = ${data.score}, poster = ${data.poster},
           blurb = ${data.blurb}, synopsis = ${data.synopsis}, parent_cat = ${data.parentCat},
-          runtime = ${data.runtime}, status = ${data.status}, updated_at = now()
+          runtime = ${data.runtime}, status = ${data.status},
+          original_title = ${data.originalTitle || null}, updated_at = now()
         where id = ${data.id}
       `;
       await writeAudit(sql, {
@@ -904,17 +921,30 @@ export const saveTitle = createServerFn({ method: "POST" })
         target: String(data.id),
         detail: `${data.slug} · ${data.status}`,
       });
+      if ((prev[0].original_title ?? "") !== data.originalTitle) {
+        await writeAudit(sql, {
+          actorId: context.userId,
+          actorLabel: me.email,
+          action: "title.original_title",
+          target: String(data.id),
+          detail: data.originalTitle || "(ล้างค่า)",
+        });
+      }
       invalidateSeoCache();
+      // A new poster or a new original title means the share card is stale.
+      if (prev[0].poster !== data.poster || (prev[0].original_title ?? "") !== data.originalTitle) {
+        await enqueueOgImage(data.id);
+      }
       return { id: data.id };
     }
     const inserted = await sql<{ id: number }>`
       insert into titles (
-        slug, title, year, kind, region, cat, genre, vip, price, audio, score, poster, blurb, synopsis, parent_cat, runtime, status
+        slug, title, year, kind, region, cat, genre, vip, price, audio, score, poster, blurb, synopsis, parent_cat, runtime, status, original_title
       )
       values (
         ${data.slug}, ${data.title}, ${data.year}, ${data.kind}, ${data.region}, ${data.cat}, ${data.genre},
         ${data.vip}, ${data.price}, ${data.audio}, ${data.score}, ${data.poster}, ${data.blurb}, ${data.synopsis},
-        ${data.parentCat}, ${data.runtime}, ${data.status}
+        ${data.parentCat}, ${data.runtime}, ${data.status}, ${data.originalTitle || null}
       )
       returning id
     `;
@@ -937,6 +967,7 @@ export const saveTitle = createServerFn({ method: "POST" })
       }
     }
     invalidateSeoCache();
+    if (id) await enqueueOgImage(id);
     return { id, episodeId };
   });
 
@@ -3220,4 +3251,117 @@ export const adminFeaturedRemove = createServerFn({ method: "POST" })
       });
       return { ok: true };
     });
+  });
+
+/* ------------------------------------------------------------------------- *
+ * Share cards (OG images)
+ * ------------------------------------------------------------------------- */
+
+const ogTitleIdSchema = z.object({ id: z.number().int().positive().max(2_000_000_000) });
+
+export type OgStatusPayload = {
+  id: number;
+  status: string;
+  error: string;
+  cardUrl: string;
+  shareTitle: string;
+  version: number;
+  updatedAt: string | null;
+};
+
+/** Admin-only card status, polled by the media form while a job runs. */
+export const adminOgStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ogTitleIdSchema.parse(input))
+  .handler(async ({ context, data }): Promise<OgStatusPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-status:${context.userId}`, 240, 60);
+    const row = await ogStatusFor(data.id);
+    if (!row) throw new Error("ไม่พบเรื่องนี้");
+    const meta = await sql<{ title: string; original_title: string | null; year: number }>`
+      select title, original_title, year from titles where id = ${data.id} limit 1
+    `;
+    const head = meta[0];
+    return {
+      id: row.id,
+      status: row.status,
+      error: row.error,
+      cardUrl: ogImageHref({ siteUrl: getSiteConfig().siteUrl, ogImage: row.ogImage, version: row.version }),
+      shareTitle: composeOgTitle({
+        title: head?.title ?? "",
+        originalTitle: head?.original_title ?? "",
+        year: head?.year,
+      }),
+      version: row.version,
+      updatedAt: row.updatedAt,
+    };
+  });
+
+/** Queue a manual rebuild; the request returns before the render starts. */
+export const adminRegenerateOg = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ogTitleIdSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-regen:${context.userId}`, 30, 60);
+    const rows = await sql<{ id: number }>`select id from titles where id = ${data.id} limit 1`;
+    if (!rows[0]) throw new Error("ไม่พบเรื่องนี้");
+    await writeAudit(sql, {
+      actorId: context.userId,
+      actorLabel: me.email,
+      action: "og.regenerate",
+      target: String(data.id),
+      detail: "manual",
+    });
+    await enqueueOgImage(data.id);
+    return { ok: true, queued: true };
+  });
+
+export type OgBackfillPayload = {
+  running: boolean;
+  total: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  startedAt: string | null;
+};
+
+/** Catalog backfill: one card at a time through the same queue, resumable. */
+export const adminOgBackfillStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill-status:${context.userId}`, 240, 60);
+    return backfillStatus();
+  });
+
+export const adminStartOgBackfill = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => z.object({ password: z.string().min(1).max(200) }).parse(input))
+  .handler(async ({ context, data }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill:${context.userId}`, 5, 60);
+    await requireAdminStepUp(sql, context.userId, data.password);
+    return startBackfill({ id: context.userId, label: me.email });
+  });
+
+export const adminCancelOgBackfill = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill-cancel:${context.userId}`, 30, 60);
+    const state = cancelBackfill();
+    await writeAudit(sql, {
+      actorId: context.userId,
+      actorLabel: me.email,
+      action: "og.backfill.cancel",
+      target: "catalog",
+      detail: `${state.done}/${state.total}`,
+    });
+    return state;
   });

@@ -373,6 +373,12 @@ export function SeoTitleIntro({
         />
         <div className="flex flex-col gap-3">
           <h1 className="text-xl font-extrabold leading-snug text-fg sm:text-2xl">{heading}</h1>
+          {title.originalTitle ? (
+            <p className="text-xs text-muted" lang="en">
+              {title.originalTitle}
+              {title.year ? ` · ${title.year}` : ""}
+            </p>
+          ) : null}
           <TitleMetaList title={title} />
           <p className="text-sm leading-relaxed text-fg/90">{synopsis}</p>
           {title.blurb && title.synopsis && title.blurb !== title.synopsis ? (

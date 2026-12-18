@@ -43,6 +43,7 @@ function makeTitle(over: Partial<SeoTitle> = {}): SeoTitle {
     score: 9.1,
     poster: "/posters/crash.jpg",
     ogImage: "",
+    ogImageVersion: 0,
     blurb: "blurb",
     synopsis: "เรื่องย่อ",
     runtime: "1 ชม. 5 นาที",

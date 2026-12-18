@@ -40,6 +40,8 @@ export type Movie = {
   audio: string[];
   score: number;
   poster: string;
+  /** Original (foreign) title; drives JSON-LD alternateName and share cards. */
+  originalTitle?: string;
   desc: string;
   full: string;
   eps: Episode[];
