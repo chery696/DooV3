@@ -66,6 +66,13 @@ export const genreSeoDescriptionSchema = z
   )
   .refine((value) => !hasControlChars(value), "SEO description มีอักขระต้องห้าม");
 
+/** Page coming from a query string: junk, zero or out-of-range values mean page 1. */
+export const genrePageParamSchema = z.preprocess((value) => {
+  if (value === undefined || value === null || value === "") return undefined;
+  const page = Number(value);
+  return Number.isInteger(page) && page >= 1 && page <= 500 ? page : undefined;
+}, z.number().int().min(1).max(500).optional());
+
 export const genreIdSchema = z.number().int().positive();
 export const genreIdsSchema = z.array(genreIdSchema).max(MAX_TITLE_GENRES, `เลือกได้สูงสุด ${MAX_TITLE_GENRES} หมวด`);
 

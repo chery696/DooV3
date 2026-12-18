@@ -8,6 +8,7 @@ import {
   genrePageCopy,
   genrePath,
   genreDisplayPath,
+  genrePageParamSchema,
   genreSlug,
   genreUpdateSchema,
   moveId,
@@ -84,5 +85,18 @@ describe("genre pagination and copy", () => {
     const auto = genrePageCopy({ name: "Action", seo_title: "", seo_description: "" }, "ChemStream+", 9);
     assert.equal(auto.title, "ดูAction พากย์ไทย/ซับไทย HD");
     assert.match(auto.description, /รวมAction 9 เรื่อง/);
+  });
+});
+
+describe("genrePageParamSchema", () => {
+  it("accepts a real page number from a query string", () => {
+    assert.equal(genrePageParamSchema.parse("3"), 3);
+    assert.equal(genrePageParamSchema.parse(2), 2);
+  });
+
+  it("falls back to page 1 for junk, zero, negatives and overflow", () => {
+    for (const value of ["abc", "", "0", "-4", "1e9", "2.5", null]) {
+      assert.equal(genrePageParamSchema.parse(value), undefined);
+    }
   });
 });

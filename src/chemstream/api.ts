@@ -103,6 +103,7 @@ import {
   genreDeleteSchema,
   genreMergeSchema,
   genreMoveSchema,
+  genrePageParamSchema,
   genreToggleSchema,
   genreUpdateSchema,
   paginate,
@@ -3437,7 +3438,7 @@ export const getGenres = createServerFn({ method: "GET" }).handler(
 export const getGenrePage = createServerFn({ method: "GET" })
   .validator((input: unknown) =>
     z
-      .object({ slug: z.string().min(1).max(120), page: z.number().int().min(1).max(500).optional() })
+      .object({ slug: z.string().min(1).max(120), page: genrePageParamSchema })
       .parse(input),
   )
   .handler(async ({ data }): Promise<GenrePagePayload | null> => {
