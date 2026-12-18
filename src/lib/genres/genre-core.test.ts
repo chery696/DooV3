@@ -7,6 +7,7 @@ import {
   genreMergeSchema,
   genrePageCopy,
   genrePath,
+  genreDisplayPath,
   genreSlug,
   genreUpdateSchema,
   moveId,
@@ -21,6 +22,7 @@ describe("genre names and slugs", () => {
     assert.equal(genreSlug("  ซีรี่ย์  เกาหลี "), "ซีรี่ย์-เกาหลี");
     assert.equal(genreSlug("Sci-Fi"), "sci-fi");
     assert.equal(genrePath("ซีรี่ย์เกาหลี"), `/genre/${encodeURIComponent("ซีรี่ย์เกาหลี")}`);
+    assert.equal(genreDisplayPath("ซีรี่ย์เกาหลี"), "/genre/ซีรี่ย์เกาหลี");
   });
 
   it("rejects empty, over-long and control-character names", () => {

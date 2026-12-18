@@ -157,3 +157,8 @@ export function genrePageCopy(
 export function genrePath(slug: string): string {
   return `/genre/${encodeURIComponent(slug)}`;
 }
+
+/** The same path with the slug left decoded, for showing an admin the readable URL. */
+export function genreDisplayPath(slug: string): string {
+  return `/genre/${slug}`;
+}

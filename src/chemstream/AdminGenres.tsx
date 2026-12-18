@@ -13,7 +13,7 @@ import {
   adminTitleGenres,
   type GenreSummary,
 } from "./api";
-import { GENRE_NAME_MAX, GENRE_SEO_DESCRIPTION_MAX, GENRE_SEO_TITLE_MAX, genrePath } from "@/lib/genres/genre-core";
+import { GENRE_NAME_MAX, GENRE_SEO_DESCRIPTION_MAX, GENRE_SEO_TITLE_MAX, genreDisplayPath, genreSlug } from "@/lib/genres/genre-core";
 
 type Toast = (message: string) => void;
 
@@ -84,8 +84,8 @@ export function AdminGenres({ onToast, onChanged }: { onToast: Toast; onChanged?
         <h2 className="flex items-center gap-2 font-bold text-gold">
           <Plus className="size-4" /> เพิ่มหมวดหมู่ใหม่
         </h2>
-        <p className="mt-1 text-xs text-muted">
-          ชื่อหมวดใช้ทำ URL อัตโนมัติ (เช่น &quot;ซีรี่ย์เกาหลี&quot; → {genrePath("ซีรี่ย์เกาหลี")}) และเรียงลำดับได้ด้านล่าง
+        <p className="mt-1 break-words text-xs text-muted">
+          ชื่อหมวดใช้ทำ URL อัตโนมัติ (เช่น &quot;ซีรี่ย์เกาหลี&quot; → {genreDisplayPath(genreSlug("ซีรี่ย์เกาหลี"))}) และเรียงลำดับได้ด้านล่าง
         </p>
         <div className="mt-3 flex flex-wrap gap-2">
           <input
@@ -136,7 +136,7 @@ export function AdminGenres({ onToast, onChanged }: { onToast: Toast; onChanged?
                     <span className="text-xs text-muted">{genre.count} เรื่อง</span>
                   </p>
                   <p className="truncate text-xs text-muted">
-                    {genrePath(genre.slug)}
+                    {genreDisplayPath(genre.slug)}
                     {genre.seo_title ? ` · SEO: ${genre.seo_title}` : ""}
                   </p>
                 </div>
