@@ -10,6 +10,7 @@ import { createOgQueue } from "./og-queue-core.ts";
 import { readPosterSource, renderOgImage } from "./og-render.server.ts";
 
 export type { BackfillState, OgJobState } from "./og-queue-core.ts";
+export type { BackfillRunRow } from "./og-store.server.ts";
 
 const queue = createOgQueue({
   getSql,
@@ -28,3 +29,4 @@ export const ogStatusFor = queue.status;
 export const startBackfill = queue.startBackfill;
 export const cancelBackfill = queue.cancelBackfill;
 export const backfillStatus = queue.backfillStatus;
+export const lastBackfill = queue.lastBackfill;

@@ -31,8 +31,10 @@ import {
   backfillStatus,
   cancelBackfill,
   enqueueOgImage,
+  lastBackfill,
   ogStatusFor,
   startBackfill,
+  type BackfillRunRow,
 } from "@/lib/og/og-queue.server";
 import { maskIp, ONLINE_WINDOW_MS } from "@/lib/presence/presence";
 import {
@@ -3326,6 +3328,8 @@ export type OgBackfillPayload = {
   failed: number;
   skipped: number;
   startedAt: string | null;
+  /** Last run stored in the database — survives a restart. */
+  last: BackfillRunRow | null;
 };
 
 /** Catalog backfill: one card at a time through the same queue, resumable. */
@@ -3335,7 +3339,7 @@ export const adminOgBackfillStatus = createServerFn({ method: "GET" })
     const sql = await getSql();
     await requireAdmin(sql, context.userId);
     await enforceRateLimit(sql, `admin-og-backfill-status:${context.userId}`, 240, 60);
-    return backfillStatus();
+    return { ...backfillStatus(), last: await lastBackfill() };
   });
 
 export const adminStartOgBackfill = createServerFn({ method: "POST" })
@@ -3346,7 +3350,8 @@ export const adminStartOgBackfill = createServerFn({ method: "POST" })
     const me = await requireAdmin(sql, context.userId);
     await enforceRateLimit(sql, `admin-og-backfill:${context.userId}`, 5, 60);
     await requireAdminStepUp(sql, context.userId, data.password);
-    return startBackfill({ id: context.userId, label: me.email });
+    const state = await startBackfill({ id: context.userId, label: me.email });
+    return { ...state, last: await lastBackfill() };
   });
 
 export const adminCancelOgBackfill = createServerFn({ method: "POST" })
@@ -3363,5 +3368,5 @@ export const adminCancelOgBackfill = createServerFn({ method: "POST" })
       target: "catalog",
       detail: `${state.done}/${state.total}`,
     });
-    return state;
+    return { ...state, last: await lastBackfill() };
   });

@@ -3,11 +3,17 @@ import path from "node:path";
 import { OG_JOB_TIMEOUT_MS, ogMediaKind, ogStorageKey } from "./og-core.ts";
 import { OgSkipError } from "./og-render.server.ts";
 import {
+  abortBackfillRun,
+  finishBackfillRun,
   loadCardRow,
   markCardStatus,
   readCardStatus,
+  readLatestBackfillRun,
   saveCard,
+  startBackfillRun,
   titlesMissingCard,
+  updateBackfillRun,
+  type BackfillRunRow,
   type CardStatusRow,
 } from "./og-store.server.ts";
 import type { Sql } from "../db";
@@ -15,6 +21,8 @@ import type { Sql } from "../db";
 export type OgJobState = "queued" | "running" | "ready" | "error" | "skipped";
 
 export type BackfillState = {
+  /** Row in `og_backfill_runs`; 0 when the history table could not be written. */
+  runId: number;
   running: boolean;
   total: number;
   done: number;
@@ -61,6 +69,7 @@ export function createOgQueue(deps: OgQueueDeps) {
   const timeoutMs = deps.timeoutMs ?? OG_JOB_TIMEOUT_MS;
 
   const backfill: BackfillState = {
+    runId: 0,
     running: false,
     total: 0,
     done: 0,
@@ -134,6 +143,24 @@ export function createOgQueue(deps: OgQueueDeps) {
     }
   }
 
+  async function persistBackfill(finished = false): Promise<void> {
+    if (!backfill.runId) return;
+    const counts = { done: backfill.done, failed: backfill.failed, skipped: backfill.skipped };
+    try {
+      const sql = await deps.getSql();
+      if (finished) {
+        await finishBackfillRun(sql, backfill.runId, {
+          ...counts,
+          status: backfill.cancelled ? "cancelled" : "finished",
+        });
+      } else {
+        await updateBackfillRun(sql, backfill.runId, counts);
+      }
+    } catch (err) {
+      logError("og: could not persist backfill progress", err);
+    }
+  }
+
   async function withTimeout(id: number): Promise<OgJobState> {
     let timer: NodeJS.Timeout | undefined;
     try {
@@ -173,12 +200,18 @@ export function createOgQueue(deps: OgQueueDeps) {
           if (backfill.cancelled) {
             pending.length = 0;
             backfill.running = false;
+            await persistBackfill(true);
+          } else {
+            await persistBackfill();
           }
         }
       }
     } finally {
       draining = false;
-      if (backfill.running) backfill.running = false;
+      if (backfill.running) {
+        backfill.running = false;
+        await persistBackfill(true);
+      }
     }
   }
 
@@ -231,6 +264,16 @@ export function createOgQueue(deps: OgQueueDeps) {
       backfill.failed = 0;
       backfill.skipped = 0;
       backfill.startedAt = new Date().toISOString();
+      backfill.runId = 0;
+      try {
+        backfill.runId = await startBackfillRun(sql, {
+          actorId: actor.id,
+          actorLabel: actor.label,
+          total: ids.length,
+        });
+      } catch (err) {
+        logError("og: could not record the backfill run", err);
+      }
       await deps.audit?.({
         actorId: actor.id,
         actorLabel: actor.label,
@@ -250,6 +293,25 @@ export function createOgQueue(deps: OgQueueDeps) {
 
     backfillStatus(): BackfillState {
       return { ...backfill };
+    },
+
+    /**
+     * The most recent run as stored in the database, so the admin panel still
+     * shows something useful after a restart. A "running" row that this process
+     * does not own is a leftover — it is reported (and stored) as aborted.
+     */
+    async lastBackfill(): Promise<BackfillRunRow | null> {
+      try {
+        const sql = await deps.getSql();
+        const row = await readLatestBackfillRun(sql);
+        if (!row) return null;
+        if (row.status !== "running" || row.id === backfill.runId) return row;
+        await abortBackfillRun(sql, row.id);
+        return { ...row, status: "aborted", finishedAt: row.finishedAt ?? new Date().toISOString() };
+      } catch (err) {
+        logError("og: could not read the backfill history", err);
+        return null;
+      }
     },
 
     /** Test hook: resolves when the queue has nothing left to do. */

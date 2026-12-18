@@ -22,6 +22,7 @@ const MIGRATIONS = [
   "0012_seo.sql",
   "0013_featured_items.sql",
   "0014_og_images.sql",
+  "0015_og_backfill_runs.sql",
 ];
 
 function wrap(pg: PGlite): Sql {
@@ -227,6 +228,41 @@ describe("OG job pipeline", () => {
     await queue.idle();
     assert.equal(cancelled.running, true);
     assert.equal(queue.backfillStatus().running, false);
+  });
+
+  it("keeps the backfill counts after a restart", async () => {
+    await seed(sql, "a", "/posters/seoul.jpg");
+    await seed(sql, "b", "/posters/wuxia.jpg");
+    const queue = makeQueue();
+    const started = await queue.startBackfill({ id: "admin", label: "admin@test" });
+    assert.ok(started.runId > 0, "the run is recorded");
+    await queue.idle();
+
+    const finished = await queue.lastBackfill();
+    assert.equal(finished?.status, "finished");
+    assert.equal(finished?.actorLabel, "admin@test");
+    assert.ok((finished?.total ?? 0) >= 2);
+    assert.equal(finished?.done, finished?.total, "every queued title was processed");
+
+    const restarted = makeQueue();
+    const remembered = await restarted.lastBackfill();
+    assert.equal(remembered?.status, "finished");
+    assert.equal(remembered?.done, finished?.done);
+    assert.equal(restarted.backfillStatus().running, false);
+  });
+
+  it("marks a backfill left running by a restart as aborted", async () => {
+    await sql`
+      insert into og_backfill_runs (actor_id, actor_label, status, total, done)
+      values ('admin', 'admin@test', 'running', 40, 12)
+    `;
+    const restarted = makeQueue();
+    const row = await restarted.lastBackfill();
+    assert.equal(row?.status, "aborted");
+    assert.equal(row?.done, 12, "the counts that were written survive");
+    assert.ok(row?.finishedAt);
+    const again = await restarted.lastBackfill();
+    assert.equal(again?.status, "aborted", "the row is rewritten, not recomputed");
   });
 
   it("treats a skip error class from the renderer as 'skipped'", async () => {

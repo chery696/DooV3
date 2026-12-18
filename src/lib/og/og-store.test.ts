@@ -23,6 +23,7 @@ const MIGRATIONS = [
   "0012_seo.sql",
   "0013_featured_items.sql",
   "0014_og_images.sql",
+  "0015_og_backfill_runs.sql",
 ];
 
 function wrap(pg: PGlite): Sql {

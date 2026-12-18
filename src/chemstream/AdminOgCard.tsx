@@ -172,6 +172,17 @@ export function AdminOgCard({
   );
 }
 
+const BACKFILL_RUN_LABELS: Record<string, string> = {
+  running: "กำลังทำงาน",
+  finished: "เสร็จแล้ว",
+  cancelled: "หยุดกลางทาง",
+  aborted: "ถูกขัดจังหวะ (เซิร์ฟเวอร์รีสตาร์ท)",
+};
+
+function backfillRunLabel(status: string): string {
+  return BACKFILL_RUN_LABELS[status] ?? status;
+}
+
 export function AdminOgBackfill({ onToast }: { onToast: (message: string) => void }) {
   const [state, setState] = useState<OgBackfillPayload | null>(null);
   const [password, setPassword] = useState("");
@@ -230,6 +241,13 @@ export function AdminOgBackfill({ onToast }: { onToast: (message: string) => voi
         <p className="text-xs text-muted">
           ความคืบหน้า {state.done}/{state.total} · พัง {state.failed} · ข้าม {state.skipped}
           {state.running ? " · กำลังทำงาน" : ""}
+        </p>
+      ) : null}
+      {state?.last ? (
+        <p className="text-[11px] text-muted">
+          รอบล่าสุด ({backfillRunLabel(state.last.status)}): {state.last.done}/{state.last.total} · พัง{" "}
+          {state.last.failed} · ข้าม {state.last.skipped}
+          {state.last.startedAt ? ` · ${new Date(state.last.startedAt).toLocaleString("th-TH")}` : ""}
         </p>
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
