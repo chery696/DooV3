@@ -32,15 +32,22 @@
 
 ---
 
-## สถานะ push / CI (2026-12-18)
+## สถานะ push / CI
 
-- โค้ดทั้ง 4 ระยะ commit ครบในเครื่องบน branch `feature/ci-featured-carousel-og`
-- **ยัง push ขึ้น GitHub ไม่ได้**: token ที่สภาพแวดล้อมนี้ให้มาเป็นสิทธิ์อ่านอย่างเดียว
-  - `git push` → `remote: Permission to chery696/DooV3.git denied to chery696.` / `403`
-  - REST API สร้าง branch → `403 Resource not accessible by integration`
-  - `GITHUB_TOKEN` มี `x-oauth-scopes:` ว่าง (ไม่มี scope เขียน), token ของ credential helper เป็นตัวเดียวกัน, และ `OH_GIT_CREDENTIAL_ACCESS_TOKEN_GITHUB(_2)` ตอบ `401 Bad credentials`
-- ตรวจในเครื่องก่อน push แล้ว: `npm test` 324/324 ผ่าน, `tsc` สะอาด, `npm run lint` 0 error, `npm run build` ผ่าน, `npm ci --dry-run` ผ่าน (lock ตรงกับ package.json)
-- **ต้องทำต่อ:** ให้ token มีสิทธิ์ Contents: Read and write (หรือ `repo` scope) แล้ว push branch นี้ — จากนั้นรัน CI และบันทึกลิงก์ run ลงหัวข้อนี้
+**เขียวแล้ว** — run ล่าสุด: https://github.com/chery696/DooV3/actions/runs/50296214280
+job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → Lint → Unit tests (324 เทสต์) → Build
+
+ระหว่างทาง CI แดง 3 ครั้ง และแก้ที่ต้นเหตุจริง (ไม่ปิด test/ไม่ข้าม step):
+
+1. **`fatal: couldn't find remote ref <sha>` ทุก run** — repo นี้ใช้ object format **SHA-256**
+   แต่ `actions/checkout` สร้าง working copy เป็น SHA-1 จึงดึงจาก remote ไม่ได้เลย (ทดสอบยืนยัน:
+   `fatal: mismatched algorithms: client sha1; server sha256`)
+   → เปลี่ยนขั้น checkout เป็นการ clone เองด้วย `git init --object-format=sha256` + `git fetch` ตาม `GITHUB_REF`
+2. **`npm ci` → EUSAGE: Missing lru-cache@11.6.0 from lock file`** — lock ถูกเขียนด้วย npm 12
+   ซึ่ง CI (Node 22 → npm 10) ไม่รับ
+   → regen lock ด้วย `npx npm@10 install --package-lock-only` (ตรวจแล้วทั้ง npm 10 และ 12 ผ่าน)
+   **กติกาต่อไป: ถ้าจะอัปเดต lock ให้ใช้ npm 10** (`npx npm@10 install ...`) เพื่อไม่ให้ CI แดงซ้ำ
+3. run ก่อนหน้า (บน `main`, 50276218487) แดงเพราะเหตุผลเดียวกับข้อ 1 (checkout) ไม่ใช่โค้ดพัง
 
 ---
 
