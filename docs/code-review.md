@@ -81,8 +81,8 @@ after release, the same id was expired and its file removed.
 
 Must:
 
-- Set `ADMIN_PASSWORD` on the deployment (not `123456.Pi`, at least 10
-  characters). Without it no bootstrap admin is created.
+- Set `ADMIN_PASSWORD` on the deployment (not the built-in starter password,
+  at least 10 characters). Without it no bootstrap admin is created.
 - Set the storage variables (`HDD_LOCAL_DIR` or `HDD_BASE_URL`, plus
   `UPLOAD_TARGET`) before an admin uploads a film.
 - Finish TOTP enrollment before opening the admin desk; the gate is enforced on
