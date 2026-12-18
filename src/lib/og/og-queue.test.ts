@@ -230,6 +230,38 @@ describe("OG job pipeline", () => {
     assert.equal(queue.backfillStatus().running, false);
   });
 
+  it("writes cards to a self-hosted bucket when one is configured", async () => {
+    const id = await seed(sql, "seoul", "/posters/seoul.jpg");
+    const puts: string[] = [];
+    const removed: string[] = [];
+    const queue = createOgQueue({
+      getSql: async () => sql,
+      cardDir: async () => cardDir,
+      store: {
+        put: async (key) => {
+          puts.push(key);
+        },
+        remove: async (key) => {
+          removed.push(key);
+        },
+      },
+      readPoster: readPosterSource,
+      render: (input) => renderOgImage(input),
+      siteName: () => "ChemStream+",
+      onError: (message) => errors.push(message),
+    });
+    await queue.enqueue(id);
+    await queue.idle();
+
+    assert.deepEqual(puts, [`og/series-${id}.jpg`]);
+    assert.equal((await readCardStatus(sql, id))?.status, "ready");
+    assert.equal(existsSync(join(cardDir, `series-${id}.jpg`)), false, "nothing lands on local disk");
+
+    await queue.enqueue(id);
+    await queue.idle();
+    assert.deepEqual(removed, [], "the same key is overwritten, not deleted");
+  });
+
   it("keeps the backfill counts after a restart", async () => {
     await seed(sql, "a", "/posters/seoul.jpg");
     await seed(sql, "b", "/posters/wuxia.jpg");

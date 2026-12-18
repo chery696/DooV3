@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { readFile, stat } from "node:fs/promises";
 import { mediaLocalRoots, resolveInsideRoot } from "@/lib/media/hdd.server";
 import { ogCardName } from "@/lib/og/og-core";
+import { ogServeBaseFromEnv } from "@/lib/og/og-s3";
 
 /** Generated share cards: immutable for a year because the URL carries ?v=N. */
 const CARD_HEADERS = {
@@ -28,6 +29,17 @@ async function findCard(name: string): Promise<{ body: Buffer; size: number } | 
 async function handle(request: Request, name: string, head: boolean): Promise<Response> {
   const safe = ogCardName(name);
   if (!safe) return new Response("Not found", { status: 404 });
+  // Cards live in the self-hosted bucket when one is configured; send crawlers
+  // straight there instead of proxying every byte through this server.
+  const base = ogServeBaseFromEnv();
+  if (base) {
+    const version = new URL(request.url).searchParams.get("v");
+    const query = version ? `?v=${encodeURIComponent(version)}` : "";
+    return new Response(null, {
+      status: 302,
+      headers: { location: `${base}/og/${encodeURIComponent(safe)}${query}`, "cache-control": "public, max-age=300" },
+    });
+  }
   const card = await findCard(safe);
   if (!card) return new Response("Not found", { status: 404, headers: { "cache-control": "public, max-age=60" } });
   return new Response(head ? null : new Uint8Array(card.body), {

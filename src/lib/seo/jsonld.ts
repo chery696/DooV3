@@ -6,6 +6,7 @@ export type JsonLd = Record<string, unknown>;
 import type { SeoEpisode, SeoTitle } from "./model.ts";
 import { isSeriesKind, titlePath, episodePath, categoryPath } from "./paths.ts";
 import { ogImageHref } from "../og/og-core.ts";
+import { ogServeBaseFromEnv } from "../og/og-s3.ts";
 
 type Ctx = {
   siteUrl: string;
@@ -110,7 +111,12 @@ export function breadcrumbJsonLd(items: Crumb[]): JsonLd {
 }
 
 export function posterUrl(ctx: Ctx, title: SeoTitle): string {
-  const card = ogImageHref({ siteUrl: ctx.siteUrl, ogImage: title.ogImage, version: title.ogImageVersion });
+  const card = ogImageHref({
+    siteUrl: ctx.siteUrl,
+    ogImage: title.ogImage,
+    version: title.ogImageVersion,
+    serveBase: ogServeBaseFromEnv(),
+  });
   if (card) return card;
   const raw = title.poster;
   if (!raw) return "";

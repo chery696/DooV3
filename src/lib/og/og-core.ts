@@ -161,13 +161,18 @@ export function ogImageHref(input: {
   siteUrl: string;
   ogImage: string;
   version?: number;
+  /** Set when a self-hosted S3-compatible bucket serves the cards. */
+  serveBase?: string;
 }): string {
   const raw = String(input.ogImage ?? "").trim();
   if (!raw) return "";
   if (/^https?:\/\//i.test(raw)) return raw;
   const site = input.siteUrl.replace(/\/+$/, "");
   if (raw.startsWith(`${OG_DIR}/`)) {
-    return `${site}${ogServeUrl(raw, Math.max(0, Math.trunc(Number(input.version) || 0)))}`;
+    const version = Math.max(0, Math.trunc(Number(input.version) || 0));
+    const base = String(input.serveBase ?? "").replace(/\/+$/, "");
+    if (base) return `${base}/${ogPublicPath(raw, version)}`;
+    return `${site}${ogServeUrl(raw, version)}`;
   }
   return `${site}${raw.startsWith("/") ? "" : "/"}${raw}`;
 }

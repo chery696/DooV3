@@ -10,6 +10,7 @@ import {
 import { episodePath, isSeriesKind, titlePath } from "./paths.ts";
 import { cleanText } from "./text.ts";
 import { composeOgTitle, ogImageHref } from "../og/og-core.ts";
+import { ogServeBaseFromEnv } from "../og/og-s3.ts";
 
 export function titleMainTitle(data: TitleRouteData): string {
   const { title, epNo } = data;
@@ -33,6 +34,7 @@ export function buildTitleHead(data: TitleRouteData) {
     siteUrl: config.siteUrl,
     ogImage: title.ogImage,
     version: title.ogImageVersion,
+    serveBase: ogServeBaseFromEnv(),
   });
   const image = card || absoluteUrl(config.siteUrl, title.poster || "/og.jpg");
   // Only a generated 1200x630 card can honestly declare those dimensions; a

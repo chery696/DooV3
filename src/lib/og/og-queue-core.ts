@@ -20,6 +20,13 @@ import type { Sql } from "../db";
 
 export type OgJobState = "queued" | "running" | "ready" | "error" | "skipped";
 
+/**
+ * The catalog backfill runs in batches so a long run does not pin the event
+ * loop: 50 cards, then a short breather before the next 50.
+ */
+export const BACKFILL_BATCH = 50;
+const BACKFILL_PAUSE_MS = 250;
+
 export type BackfillState = {
   /** Row in `og_backfill_runs`; 0 when the history table could not be written. */
   runId: number;
@@ -36,6 +43,14 @@ export type OgQueueDeps = {
   getSql: () => Promise<Sql>;
   /** Absolute folder that holds the generated cards. */
   cardDir: () => Promise<string>;
+  /**
+   * Where cards are written. Local disk by default; a self-hosted S3-compatible
+   * bucket can be swapped in without touching this module.
+   */
+  store?: {
+    put(key: string, data: Buffer): Promise<void>;
+    remove(key: string): Promise<void>;
+  };
   render: (input: {
     poster: Buffer;
     title: string;
@@ -82,6 +97,14 @@ export function createOgQueue(deps: OgQueueDeps) {
   const logError = (message: string, err: unknown) => deps.onError?.(message, err);
 
   async function deleteOldCard(storageKey: string): Promise<void> {
+    if (deps.store) {
+      try {
+        await deps.store.remove(storageKey);
+      } catch (err) {
+        logError("og: could not delete previous card", err);
+      }
+      return;
+    }
     const root = await deps.cardDir();
     try {
       await unlink(path.join(root, path.basename(storageKey)));
@@ -111,14 +134,18 @@ export function createOgQueue(deps: OgQueueDeps) {
         year: row.year,
         siteName: deps.siteName(),
       });
-      const root = await deps.cardDir();
-      await mkdir(root, { recursive: true });
-      const target = path.join(root, path.basename(storageKey));
-      const temp = `${target}.${process.pid}.tmp`;
-      await writeFile(temp, buffer);
-      // Swap in the new file only once it is fully written, so a crash mid-render
-      // never leaves a truncated card in place of a working one.
-      await rename(temp, target);
+      if (deps.store) {
+        await deps.store.put(storageKey, buffer);
+      } else {
+        const root = await deps.cardDir();
+        await mkdir(root, { recursive: true });
+        const target = path.join(root, path.basename(storageKey));
+        const temp = `${target}.${process.pid}.tmp`;
+        await writeFile(temp, buffer);
+        // Swap in the new file only once it is fully written, so a crash mid-render
+        // never leaves a truncated card in place of a working one.
+        await rename(temp, target);
+      }
       if (row.ogImage && row.ogImage !== storageKey) await deleteOldCard(row.ogImage);
       const version = await saveCard(sql, { id, storageKey, previousVersion: row.version });
       deps.onGenerated?.(id);
@@ -141,6 +168,17 @@ export function createOgQueue(deps: OgQueueDeps) {
       }
       return skipped ? "skipped" : "error";
     }
+  }
+
+  /** Titles the running backfill has not handed to the queue yet. */
+  const backfillPending: number[] = [];
+
+  function nextBatch(): void {
+    if (!backfill.running) {
+      backfillPending.length = 0;
+      return;
+    }
+    for (const id of backfillPending.splice(0, BACKFILL_BATCH)) pending.push(id);
   }
 
   async function persistBackfill(finished = false): Promise<void> {
@@ -188,7 +226,12 @@ export function createOgQueue(deps: OgQueueDeps) {
     if (draining) return;
     draining = true;
     try {
-      while (pending.length > 0) {
+      while (pending.length > 0 || backfillPending.length > 0) {
+        if (pending.length === 0) {
+          nextBatch();
+          if (pending.length === 0) break;
+          await new Promise((resolve) => setTimeout(resolve, BACKFILL_PAUSE_MS));
+        }
         const id = pending.shift() as number;
         inFlight.add(id);
         const outcome = await withTimeout(id);
@@ -199,6 +242,7 @@ export function createOgQueue(deps: OgQueueDeps) {
           if (outcome === "skipped") backfill.skipped += 1;
           if (backfill.cancelled) {
             pending.length = 0;
+            backfillPending.length = 0;
             backfill.running = false;
             await persistBackfill(true);
           } else {
@@ -281,7 +325,8 @@ export function createOgQueue(deps: OgQueueDeps) {
         target: "catalog",
         detail: `${ids.length} เรื่อง`,
       });
-      for (const id of ids) pending.push(id);
+      backfillPending.push(...ids);
+      nextBatch();
       void drain();
       return { ...backfill };
     },
@@ -316,7 +361,7 @@ export function createOgQueue(deps: OgQueueDeps) {
 
     /** Test hook: resolves when the queue has nothing left to do. */
     async idle(): Promise<void> {
-      while (draining || pending.length > 0) {
+      while (draining || pending.length > 0 || backfillPending.length > 0) {
         await new Promise((resolve) => setTimeout(resolve, 5));
       }
     },

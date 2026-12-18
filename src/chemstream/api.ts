@@ -26,6 +26,7 @@ import {
 import { redeemVipCodeTx } from "@/lib/vip/redeem.server";
 import { normalizeChatDraft } from "@/lib/chat/policy";
 import { composeOgTitle, ogImageHref, sanitizeOriginalTitle } from "@/lib/og/og-core";
+import { ogServeBaseFromEnv } from "@/lib/og/og-s3";
 import { getSiteConfig } from "@/lib/seo/config";
 import {
   backfillStatus,
@@ -3289,7 +3290,12 @@ export const adminOgStatus = createServerFn({ method: "POST" })
       id: row.id,
       status: row.status,
       error: row.error,
-      cardUrl: ogImageHref({ siteUrl: getSiteConfig().siteUrl, ogImage: row.ogImage, version: row.version }),
+      cardUrl: ogImageHref({
+        siteUrl: getSiteConfig().siteUrl,
+        ogImage: row.ogImage,
+        version: row.version,
+        serveBase: ogServeBaseFromEnv(),
+      }),
       shareTitle: composeOgTitle({
         title: head?.title ?? "",
         originalTitle: head?.original_title ?? "",
