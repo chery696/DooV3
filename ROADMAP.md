@@ -26,6 +26,12 @@
 - เสิร์ฟที่ `/og/<movie|series>-<id>.jpg?v=N` พร้อม `Cache-Control: immutable`
 - meta builder กลางตัวเดียว: `og:image` → การ์ด → โปสเตอร์ → รูป default (ประกาศ 1200×630 เฉพาะเมื่อเป็นการ์ดจริง)
 
+### ระยะ 5 — `/version` (ตอบได้ทันทีว่ารัน commit ไหน)
+- `GET /version` → `{commit, shortCommit, builtAt, source}` พร้อม `Cache-Control: no-store` (ไม่มี env/พาธ/ข้อมูลอ่อนไหวอื่น)
+- commit ถูก **ฝังตอน build** ผ่าน `scripts/build-stamp.mjs` (ลำดับ: `VITE_BUILD_COMMIT` → `VERCEL_GIT_COMMIT_SHA` → `GIT_COMMIT` → `git rev-parse HEAD`)
+- ใช้ยืนยัน deploy: `curl -s .../version` เทียบ `git rev-parse HEAD` (คู่มือ C.9 ข้อ 2 เปลี่ยนมาใช้วิธีนี้)
+- เทสต์: `scripts/build-stamp.test.mjs` + `src/lib/version-info.test.ts`
+
 ### ระยะ 4 — เก็บงานค้าง (รอบนี้)
 - **OG Image เก็บบน S3-compatible ที่ self-host เองได้แล้ว** (Garage/MinIO บน VPS ของเจ้าของ — ไม่ใช้คลาวด์ภายนอก):
   วางโครงครบในโค้ด (`src/lib/og/og-s3.ts`, `og-s3-sign.ts`, `og-storage.server.ts`) ตั้ง `OG_S3_*` ครบเมื่อไรก็สลับทันที
@@ -63,7 +69,21 @@ job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → 
 ## เหลืออยู่ (ยังไม่ได้ทำ)
 
 ### A. ทำในโค้ดได้เลย
-**ไม่มีเหลือ** — ข้อสุดท้าย (การ์ด OG แยกรายตอน) เจ้าของตัดสินแล้วว่า **ไม่ทำ**: ใช้การ์ดระดับเรื่องพอ
+
+**งานเมื่อมีผู้ใช้จริง** (เจ้าของสั่งให้จดไว้ ยังไม่ทำ — ยังไม่มีคนใช้จริงให้เสีย downtime)
+
+1. **แยกคิว OG ออกเป็นโปรเซสเดียว + รันเว็บ 2 อินสแตนซ์ เพื่อ zero-downtime deploy**
+   - ทำไมยังไม่ทำ: คิวสร้างการ์ด OG อยู่ในหน่วยความจำของโปรเซส (ตั้งใจให้ concurrency = 1) และ PGLite เป็น single-writer
+     ถ้ารัน 2 อินสแตนซ์ตอนนี้ คิวจะซ้อนกันและเขียนไฟล์ชนกัน — ต้องแยก worker ก่อนจึงจะขยายได้
+   - ทางที่ต้องทำ: worker โปรเซสเดียวอ่านคิวจากตาราง (เช่น `og_jobs`) → เว็บรันได้ 2 อินสแตนซ์หลัง proxy → `pm2 reload` ไม่มี downtime
+   - เกณฑ์ตัดสินใจ: ทำเมื่อมีผู้ใช้พร้อมกันมากพอที่ downtime 1–2 วินาทีตอน deploy เริ่มมีคนบ่น
+2. **เปลี่ยน nitro preset เป็น `node-server` สำหรับ self-host**
+   - ทำไมยังไม่ทำ: build ปัจจุบันยิง preset `vercel` ตามเป้าหมาย deploy หลัก; การเปลี่ยนต้องแยก build สองแบบ
+     (Vercel ใช้ตัวหนึ่ง เครื่องตัวเองใช้อีกตัว) ไม่งั้น deploy บน Vercel พัง
+   - ทางที่ต้องทำ: script `build:self` ที่ตั้ง `NITRO_PRESET=node-server` แล้วรัน `node .output/server/index.mjs` ใต้ PM2
+   - เกณฑ์ตัดสินใจ: ทำเมื่อ `npm run preview` (Vite preview server) เริ่มเป็นคอขวดหรือมีปัญหาความเข้ากันได้
+
+**ปิดแล้ว (ไม่ทำ)** — การ์ด OG แยกรายตอน: เจ้าของตัดสินแล้วว่าใช้การ์ดระดับเรื่องพอ
 ทุกตอนของเรื่องเดียวกันแชร์การ์ดใบเดียวกัน (ประหยัดดิสก์/เวลา และโซเชียลแชร์ลิงก์ตอนก็ใช้การ์ดเรื่องอยู่แล้ว)
 
 ### B. ต้องเตรียมโค้ดรองรับ (ของจริงอยู่นอก repo)
@@ -265,25 +285,31 @@ npm run build                                       # = vite build + copy-pglite
 - โปรดักชันเสิร์ฟด้วย `npm run preview` (ฟัง `127.0.0.1:8081`) แล้วให้ reverse proxy (C.3) รับโดเมน —
   **อย่าใช้ `npm run dev` บนเครื่องจริง** และอย่าแก้พอร์ตใน `vite.config.ts`
 
-**วิธียืนยันสำเร็จ (เช็ค 3 ชั้น)**
+**วิธียืนยันสำเร็จ — ถามเซิร์ฟเวอร์ตรง ๆ ด้วย `/version`**
 ```bash
-# 1) commit ตรงกัน
-test "$(cat /tmp/deploy-head)" = "$(git rev-parse --short HEAD)" && echo "commit OK"
+# 1) commit ที่ build ฝังไว้ == commit ที่เราตั้งใจ deploy (บรรทัดเดียวจบ)
+curl -s http://127.0.0.1:8081/version
+# {"commit":"5f663cf1c969…","shortCommit":"5f663cf","builtAt":"2026-12-18T15:08:48.018Z","source":"build"}
 
-# 2) build ใหม่กว่า commit
-stat -c '%y %n' .vercel/output/nitro.json
+# 2) เทียบกับ git อัตโนมัติ: ต้องได้ "MATCH"
+test "$(curl -s http://127.0.0.1:8081/version | sed -n 's/.*"commit":"\([^"]*\)".*/\1/p')" \
+   = "$(git rev-parse HEAD)" && echo MATCH || echo "MISMATCH — ยังรัน build เก่า"
 
-# 3) เซิร์ฟเวอร์ที่รันอยู่เสิร์ฟ asset ของ build นี้จริง
-#    (-a เพราะ HTML มีข้อมูล binary ฝังอยู่ grep ธรรมดาจะปฏิเสธว่าเป็น binary)
+# 3) ถ้าต้องการเช็คว่า asset ตรงกับ build จริงด้วย (กรณีสงสัย cache/proxy)
 A=$(curl -s http://127.0.0.1:8081/ | grep -ao 'assets/[A-Za-z0-9_.-]*\.js' | head -1 | xargs -r basename)
-test -f ".vercel/output/static/assets/$A" && echo "serving current build ($A)"
+test -f ".vercel/output/static/assets/$A" && echo "asset OK ($A)"
 ```
+- `source` บอกที่มาของค่า: `build` = ฝังตอน build (ปกติ), `env` = อ่านจาก `VERCEL_GIT_COMMIT_SHA`/`GIT_COMMIT`,
+  `unknown` = build ไม่มี git และไม่มี env → ให้ตรวจว่า build รันผ่าน `npm run build` (ไม่ใช่ `vite build` ตรง ๆ)
+- ผ่าน proxy/CDN ให้ยิงผ่านโดเมนด้วย: `curl -s https://โดเมนจริง/version` (ตอบ `no-store` จึงไม่ติด cache)
 
 **ข้อผิดพลาดที่เจอบ่อย**
 - `npm ci --omit=dev` → ไม่มี Vite ให้ `npm run preview` → แอปไม่ขึ้น
 - build ค้าง/ล้มเพราะ `sharp` (ใช้สร้างการ์ด OG): ทดสอบก่อนด้วย `node -e "require('sharp')"`;
   ถ้าเครื่องนั้นโหลด prebuilt ไม่ได้ ให้จดไว้ว่า "การ์ด OG จะ error แต่เว็บยังทำงานปกติ (ถอยไปใช้โปสเตอร์)"
-- เช็คแค่ `curl /` ได้ 200 แล้วนึกว่าจบ → ต้องดูว่า asset ที่ HTML อ้างมีอยู่จริง (ข้อ 3) ไม่งั้นเจอหน้าเปล่า
+- เช็คแค่ `curl /` ได้ 200 แล้วนึกว่าจบ → ต้องดู `/version` ว่า commit ตรง และ asset ที่ HTML อ้างมีอยู่จริง ไม่งั้นเจอหน้าเปล่า
+- `/version` ตอบ `"commit":"unknown"` → build ไม่ได้ผ่าน `npm run build` (เช่นรัน `vite build` เอง) หรือโฟลเดอร์ `.git` หาย;
+  ตั้ง `GIT_COMMIT=<sha>` ใน env ก่อน build แล้ว build ใหม่
 
 ---
 
