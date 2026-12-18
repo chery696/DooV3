@@ -1,0 +1,38 @@
+{
+  "url": "http://127.0.0.1:8081/",
+  "viewports": {
+    "desktop": {
+      "width": 1280,
+      "height": 800,
+      "status": 200,
+      "title": "ChemStream+ — ดูหนัง ซีรีส์ พากย์ไทย",
+      "hasCanvas": false,
+      "bodyTextLen": 1182,
+      "bodyTextHash": "79f3e822108aa735b21c07c80807329f4bc26ba418d455a5ac697cf225286805",
+      "bodyTextPrefix": "ChemStream+ หน้าแรก หนัง ซีรีส์ VIP แลกแต้ม ติดต่อลงโฆษณา 0 ขอหน",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/preview-home.png"
+    },
+    "mobile": {
+      "width": 390,
+      "height": 844,
+      "status": 200,
+      "title": "ChemStream+ — ดูหนัง ซีรีส์ พากย์ไทย",
+      "hasCanvas": false,
+      "bodyTextLen": 1183,
+      "bodyTextHash": "c013d30a6b028d04282cbed70367c603a50d3ccb5909ab93778d8bf1621773fa",
+      "bodyTextPrefix": "ChemStream+ 0 ปิด ดูหนังออนไลน์ หนัง ซีรี่ย์ฝรั่ง หมวดหมู่พิเศษ ",
+      "horizontalOverflow": false,
+      "consoleErrors": [],
+      "pageErrors": [],
+      "screenshot": "/workspace/screenshots/preview-home-mobile.png"
+    }
+  },
+  "brandWarnings": [],
+  "authWarnings": [],
+  "verdictFile": "/workspace/screenshots/preview-home.json",
+  "divergesFromBaseline": false,
+  "baselineReasons": []
+}

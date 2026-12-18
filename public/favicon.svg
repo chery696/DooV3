@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="ChemStream+">
+  <rect width="32" height="32" rx="7" fill="#0a0a11"/>
+  <path fill="#6d4aff" d="M21.6 9.4A8.4 8.4 0 1 0 21.6 22.6l-2.55-2.15a5.55 5.55 0 1 1 0-8.9z"/>
+  <path fill="#e6b93c" d="M20.7 14.55h7.1v2.9h-7.1z"/>
+  <path fill="#e6b93c" d="M22.8 12.45h2.9v7.1h-2.9z"/>
+</svg>

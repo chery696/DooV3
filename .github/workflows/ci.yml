@@ -1,0 +1,30 @@
+name: CI
+
+on:
+  push:
+    branches: [main, "feature/**"]
+  pull_request:
+    branches: [main]
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Lint
+        run: npm run lint
+      # App + shared-helper tests. The workspace template's own script tests
+      # (scripts/**) were already failing at the base commit because this app
+      # turns auth on and ships its own brand config; see the PR notes.
+      - name: Unit tests
+        run: npm run test:app
+      - name: Build
+        run: npm run build

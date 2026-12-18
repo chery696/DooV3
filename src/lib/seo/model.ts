@@ -1,0 +1,43 @@
+/** Shared shapes returned by the SEO DB queries and consumed by builders. */
+export type SeoEpisode = {
+  id: number;
+  no: number;
+  slug: string;
+  title: string;
+  dur: string;
+  durationMinutes: number | null;
+  isPublished: boolean;
+  subtitleLangs: string[];
+  updatedAt: string | null;
+};
+
+export type SeoTitle = {
+  id: number;
+  slug: string;
+  title: string;
+  originalTitle: string;
+  year: number;
+  kind: string;
+  region: string;
+  cat: string;
+  parentCat: string;
+  genre: string;
+  audio: string[];
+  score: number;
+  poster: string;
+  ogImage: string;
+  blurb: string;
+  synopsis: string;
+  runtime: string;
+  status: string;
+  createdAt: string | null;
+  updatedAt: string | null;
+  episodes: SeoEpisode[];
+};
+
+export type CategorySummary = {
+  slug: string;
+  name: string;
+  count: number;
+  latestUpdatedAt: string | null;
+};

@@ -1,0 +1,88 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: "Sarabun";
+  src: url("/fonts/sarabun-400.ttf") format("truetype");
+  font-weight: 400;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarabun";
+  src: url("/fonts/sarabun-600.ttf") format("truetype");
+  font-weight: 600;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarabun";
+  src: url("/fonts/sarabun-700.ttf") format("truetype");
+  font-weight: 700;
+  font-style: normal;
+  font-display: swap;
+}
+@font-face {
+  font-family: "Sarabun";
+  src: url("/fonts/sarabun-800.ttf") format("truetype");
+  font-weight: 800;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --color-bg: #0a0a11;
+  --color-panel: #15151f;
+  --color-panel-2: #1e1e2d;
+  --color-fg: #eceaf5;
+  --color-muted: #9a97ad;
+  --color-accent: #6d4aff;
+  --color-accent-2: #8f6bff;
+  --color-gold: #e6b93c;
+  --color-ok: #2ecc71;
+  --color-danger: #e05252;
+  --color-on-accent: #ffffff;
+  --color-on-gold: #2a2205;
+  --color-line: #2a2a3d;
+  --font-sans: "Sarabun", "Noto Sans Thai", system-ui, sans-serif;
+  --radius-card: 0.875rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  html,
+  body {
+    background: var(--color-bg);
+    color: var(--color-fg);
+  }
+  body {
+    font-family: var(--font-sans);
+  }
+}
+
+[data-theme="light"] {
+  --color-bg: #f4f4fa;
+  --color-panel: #ffffff;
+  --color-panel-2: #ecebf5;
+  --color-fg: #1b1a26;
+  --color-muted: #6b6880;
+  --color-line: #dddbe8;
+  color-scheme: light;
+}
+
+html[data-theme="light"] body {
+  background: var(--color-bg);
+  color: var(--color-fg);
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cs-lift {
+    transition: none;
+  }
+}
