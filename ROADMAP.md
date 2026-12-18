@@ -32,6 +32,18 @@
 
 ---
 
+## สถานะ push / CI (2026-12-18)
+
+- โค้ดทั้ง 4 ระยะ commit ครบในเครื่องบน branch `feature/ci-featured-carousel-og`
+- **ยัง push ขึ้น GitHub ไม่ได้**: token ที่สภาพแวดล้อมนี้ให้มาเป็นสิทธิ์อ่านอย่างเดียว
+  - `git push` → `remote: Permission to chery696/DooV3.git denied to chery696.` / `403`
+  - REST API สร้าง branch → `403 Resource not accessible by integration`
+  - `GITHUB_TOKEN` มี `x-oauth-scopes:` ว่าง (ไม่มี scope เขียน), token ของ credential helper เป็นตัวเดียวกัน, และ `OH_GIT_CREDENTIAL_ACCESS_TOKEN_GITHUB(_2)` ตอบ `401 Bad credentials`
+- ตรวจในเครื่องก่อน push แล้ว: `npm test` 324/324 ผ่าน, `tsc` สะอาด, `npm run lint` 0 error, `npm run build` ผ่าน, `npm ci --dry-run` ผ่าน (lock ตรงกับ package.json)
+- **ต้องทำต่อ:** ให้ token มีสิทธิ์ Contents: Read and write (หรือ `repo` scope) แล้ว push branch นี้ — จากนั้นรัน CI และบันทึกลิงก์ run ลงหัวข้อนี้
+
+---
+
 ## เหลืออยู่ (ยังไม่ได้ทำ)
 
 ### A. ทำในโค้ดได้เลย (ยังไม่เริ่ม)
