@@ -83,15 +83,32 @@ export function hddStatus(env: Record<string, string | undefined> = process.env)
   };
 }
 
+/**
+ * Production writes to tmpdir because a deployed filesystem is read-only; in
+ * development the project folder keeps posters and share cards across restarts
+ * instead of losing them to a tmp sweep.
+ */
+function defaultUploadRoot(env: Record<string, string | undefined>): string {
+  const tmpRoot = path.join(tmpdir(), "chemstream-uploads", "media");
+  if ((envValue(env, "NODE_ENV") || "").toLowerCase() === "production") return tmpRoot;
+  try {
+    return path.join(process.cwd(), ".data", "uploads", "media");
+  } catch {
+    return tmpRoot;
+  }
+}
+
 /** Directories a stored key may resolve to, in priority order. */
 export function mediaLocalRoots(env: Record<string, string | undefined> = process.env): string[] {
   const roots: string[] = [];
   const settings = hddSettings(env);
   if (settings?.localDir) roots.push(path.resolve(settings.localDir));
   const explicit = envValue(env, "UPLOAD_LOCAL_DIR");
-  const uploadRoot = explicit
-    ? path.resolve(explicit)
-    : path.join(tmpdir(), "chemstream-uploads", "media");
+  const uploadRoot = explicit ? path.resolve(explicit) : defaultUploadRoot(env);
+  // The tmp folder stays readable so files written before the switch still
+  // resolve; new writes land in the root returned last.
+  const tmpRoot = path.join(tmpdir(), "chemstream-uploads", "media");
+  if (!explicit && uploadRoot !== tmpRoot) roots.push(tmpRoot);
   roots.push(uploadRoot);
   return roots;
 }

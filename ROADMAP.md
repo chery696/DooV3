@@ -53,19 +53,25 @@ job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → 
 
 ## เหลืออยู่ (ยังไม่ได้ทำ)
 
-### A. ทำในโค้ดได้เลย (ยังไม่เริ่ม)
-1. **ความคืบหน้า backfill หายเมื่อรีสตาร์ท** — เก็บสถานะลงตาราง (เช่น `og_backfill_runs`) เพื่อให้แอดมินเห็นย้อนหลัง
-   - ไฟล์: `src/lib/og/og-queue-core.ts`, migration ใหม่
-   - เสร็จเมื่อ: รีสตาร์ทแล้วสถานะยังแสดงผล, เทสต์ครอบ
-   - ความเสี่ยง: ต่ำ (เพิ่มตารางใหม่ ไม่แตะของเดิม)
+### A. ทำในโค้ดได้เลย
+1. ~~ความคืบหน้า backfill หายเมื่อรีสตาร์ท~~ — **ทำแล้ว**: ตาราง `og_backfill_runs` (migration 0015),
+   เขียนความคืบหน้าทุกงาน, รอบที่ค้างจากรีสตาร์ทถูกรายงานเป็น `aborted`, หน้าแอดมินโชว์ "รอบล่าสุด"
+   (`src/lib/og/og-queue-core.ts`, `src/lib/og/og-store.server.ts`, `src/chemstream/AdminOgCard.tsx`)
 2. **OG การ์ดของหน้าตอน (episode)** — ตอนนี้ใช้การ์ดระดับเรื่องเดียวกันทุกตอน; ถ้าต้องการรูปต่างต่อตอนต้องเพิ่มคีย์ `episode-<id>`
-   - ความเสี่ยง: กลาง (แตะ URL scheme) — ต้องคุยก่อน
-3. **ตั้ง `UPLOAD_LOCAL_DIR` เป็นค่าคงที่ในเครื่อง dev** เพื่อให้การ์ดไม่หายเมื่อรีสตาร์ท (ปัจจุบันตกไปที่โฟลเดอร์ชั่วคราว)
-   - ความเสี่ยง: ต่ำ แต่ต้องยืนยันว่าไม่ไปทับของเดิม
+   - ความเสี่ยง: กลาง (แตะ URL scheme) — **รอเจ้าของตัดสิน** (ดูข้อ 1 ท้ายไฟล์)
+3. ~~`UPLOAD_LOCAL_DIR` ตกไปโฟลเดอร์ชั่วคราว~~ — **ทำแล้ว**: โหมด dev เขียนลง `.data/uploads/media`
+   (โปรดักชันยังใช้ tmp ตามเดิมเพราะดิสก์อ่านได้อย่างเดียว) และยังอ่านไฟล์เก่าใน tmp ได้
+   (`src/lib/media/hdd.server.ts`, เทสต์ `src/lib/media/upload-root.test.ts`)
 
 ### B. ต้องเตรียมโค้ดรองรับ (ของจริงอยู่นอก repo)
-1. **เก็บไฟล์ OG บน S3/R2** — ตอนนี้เขียนลงดิสก์ local เท่านั้น; ต้องมี abstraction `og-store` แบบเดียวกับ media ถ้าย้ายไป CDN
+1. **เก็บไฟล์ OG บน S3/R2** — ตอนนี้เขียนลงดิสก์ local เท่านั้น
+   - จุดสลับมีอยู่แล้วที่เดียว: `og-queue-core.ts` ฟังก์ชัน `runJob()` (เขียนไฟล์ + `deleteOldCard`) และ `cardDir`
+     ใน `og-queue.server.ts` — ทำ adapter ที่มี `put(key, buffer)` / `delete(key)` แล้วส่งเข้ามาแทน `cardDir`
+   - ฝั่งเสิร์ฟ: `src/routes/og.$file.tsx` อ่านผ่าน `mediaLocalRoots()` — ถ้าย้ายไป CDN ให้ route นี้ redirect ไป CDN
 2. **คิวแบบหลายอินสแตนซ์ (Redis/BullMQ)** — คิวปัจจุบันอยู่ในหน่วยความจำของโปรเซสเดียว เหมาะกับ VPS เครื่องเดียว
+   - จุดสลับ: `createOgQueue()` รับ dependency ครบอยู่แล้ว (`getSql`, `cardDir`, `render`, `readPoster`)
+     จึงยก `pending`/`drain()` ไปเป็น worker ภายนอกได้โดยไม่แตะ API/UI
+   - ระหว่างนี้สถานะงานยังอยู่ครบใน DB (`titles.og_status`, `og_backfill_runs`)
 
 ### C. งานนอกโค้ดล้วน (ห้ามทำใน repo)
 1. ตั้ง `UPLOAD_LOCAL_DIR` / `HDD_LOCAL_DIR` บน VPS หรือ Termux ให้ชี้ดิสก์จริง
