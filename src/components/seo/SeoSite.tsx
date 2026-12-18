@@ -369,7 +369,7 @@ export function SeoTitleIntro({
           loading="eager"
           fetchPriority="high"
           decoding="async"
-          className="aspect-[2/3] w-full max-w-[176px] rounded-xl object-cover"
+          className="mx-auto aspect-[2/3] w-full max-w-[176px] rounded-xl object-cover sm:mx-0"
         />
         <div className="flex flex-col gap-3">
           <h1 className="text-xl font-extrabold leading-snug text-fg sm:text-2xl">{heading}</h1>

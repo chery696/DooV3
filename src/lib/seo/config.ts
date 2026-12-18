@@ -5,8 +5,12 @@
  */
 export const DEFAULT_SITE_NAME = "ChemStream+";
 export const DEFAULT_OG_IMAGE_PATH = "/og.jpg";
-/** Dev fallback only: production env-check warns when SITE_URL is missing. */
-export const DEV_SITE_URL = "http://localhost:3000";
+/**
+ * Dev fallback only: production env-check warns when SITE_URL is missing.
+ * Must match the dev server port, otherwise og:image / og:url / JSON-LD point
+ * at a dead origin and every share card breaks locally.
+ */
+export const DEV_SITE_URL = "http://localhost:8080";
 
 export type SiteConfig = {
   siteUrl: string;

@@ -77,6 +77,12 @@ describe("SEO config", () => {
     assert.equal(absoluteUrl(cfg.siteUrl, "/movie/x"), "https://movies.example/movie/x");
   });
 
+  it("falls back to the dev server port so dev share cards resolve", () => {
+    const cfg = getSiteConfig({});
+    assert.equal(cfg.siteUrl, "http://localhost:8080");
+    assert.equal(cfg.defaultOgImage, "http://localhost:8080/og.jpg");
+  });
+
   it("normalizes only http/https URLs", () => {
     assert.equal(normalizeSiteUrl("javascript:alert(1)"), "");
     assert.equal(normalizeSiteUrl("https://a.example///"), "https://a.example");
