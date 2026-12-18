@@ -21,10 +21,7 @@ jobs:
         run: npm run typecheck
       - name: Lint
         run: npm run lint
-      # App + shared-helper tests. The workspace template's own script tests
-      # (scripts/**) were already failing at the base commit because this app
-      # turns auth on and ships its own brand config; see the PR notes.
       - name: Unit tests
-        run: npm run test:app
+        run: npm test
       - name: Build
         run: npm run build
