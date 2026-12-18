@@ -42,8 +42,9 @@
 
 ## สถานะ push / CI
 
-**เขียวทุก commit** — run ล่าสุด: https://github.com/chery696/DooV3/actions/runs/50302505837
-job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → Lint → Unit tests (**329 เทสต์**) → Build
+**เขียวทุก commit** — run ล่าสุด: https://github.com/chery696/DooV3/actions/runs/50311839436
+PR รอเจ้าของ merge: https://github.com/chery696/DooV3/pull/1 (branch `feature/ci-featured-carousel-og` → `main`)
+job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → Lint → Unit tests (**344 เทสต์**) → Build
 
 ระหว่างทาง CI แดง 3 ครั้ง และแก้ที่ต้นเหตุจริง (ไม่ปิด test/ไม่ข้าม step):
 
