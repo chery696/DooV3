@@ -26,6 +26,8 @@ export type SeoTitle = {
   score: number;
   poster: string;
   ogImage: string;
+  /** Bumped on every rebuild; appended to the card URL to bust caches. */
+  ogImageVersion: number;
   blurb: string;
   synopsis: string;
   runtime: string;

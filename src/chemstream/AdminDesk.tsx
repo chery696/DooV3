@@ -31,6 +31,9 @@ import {
 } from "./api";
 import { AdminEpisodes } from "./AdminEpisodes";
 import { AdminChatPanel, AdminOnlinePanel, AdminVipCodesPanel } from "./AdminOps";
+import { DEFAULT_SITE_NAME } from "@/lib/seo/config";
+import { AdminFeatured } from "./AdminFeatured";
+import { AdminOgBackfill, AdminOgCard } from "./AdminOgCard";
 import { AdminSmb } from "./AdminSmb";
 import { resolveSrc, sanitizeHddKey } from "@/lib/media/source";
 import { uploadFileToEpisode } from "./upload-client";
@@ -39,7 +42,7 @@ const field =
   "w-full rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm text-fg outline-none";
 
 type Board = Awaited<ReturnType<typeof adminBoard>>;
-type Tab = "titles" | "eps" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
+type Tab = "titles" | "eps" | "featured" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
 
 const emptyTitle = (): TitleInput => ({
   slug: "",
@@ -55,6 +58,7 @@ const emptyTitle = (): TitleInput => ({
   audio: "พากย์ไทย",
   score: 7,
   poster: "",
+  originalTitle: "",
   blurb: "",
   synopsis: "",
   runtime: "45 นาที",
@@ -219,6 +223,7 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
           [
             ["titles", `เนื้อหา (${board?.titles.length ?? 0})`],
             ["eps", "ตอน"],
+            ["featured", "แนะนำหน้าแรก"],
             ["req", `ขอหนัง (${board?.requests.length ?? 0})`],
             ["rep", `แจ้งเสีย (${board?.reports.length ?? 0})`],
             ["people", `สมาชิก (${board?.members.length ?? 0})`],
@@ -257,6 +262,7 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
 
       {tab === "titles" ? (
         <div className="flex flex-col gap-4">
+          <AdminOgBackfill onToast={onToast} />
           <div className="grid gap-2 sm:grid-cols-2 xl:grid-cols-5">
             <input className={field} value={titleQ} onChange={(e) => setTitleQ(e.target.value)} placeholder="ค้นหาชื่อเรื่องหรือ slug" />
             <select className={field} value={parentF} onChange={(e) => setParentF(e.target.value)}>
@@ -317,6 +323,7 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
                         audio: m.audio.join(","),
                         score: m.score,
                         poster: m.poster,
+                        originalTitle: m.originalTitle || "",
                         blurb: m.desc,
                         synopsis: m.full,
                         runtime: m.runtime || m.eps[0]?.dur || "",
@@ -443,6 +450,19 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
               <input className={field} placeholder="ระยะเวลาเล่น" value={form.runtime} onChange={(e) => setForm({ ...form, runtime: e.target.value })} />
             </div>
             <input className={field} placeholder="เสียงพากย์/ซับ คั่นด้วยจุลภาค" value={form.audio} onChange={(e) => setForm({ ...form, audio: e.target.value })} />
+            <label className="flex flex-col gap-1 text-xs text-muted">
+              ชื่อต้นฉบับ / ภาษาอื่น (ไม่บังคับ)
+              <input
+                className={field}
+                maxLength={200}
+                placeholder="เช่น Crash Landing on You"
+                value={form.originalTitle ?? ""}
+                onChange={(e) => setForm({ ...form, originalTitle: e.target.value })}
+              />
+              <span className="text-[11px] leading-snug">
+                ใช้ใน JSON-LD alternateName, og:title และการค้นหา — ไม่เปลี่ยนชื่อไทยหรือ h1
+              </span>
+            </label>
             <input className={field} placeholder="ลิงก์ปก" value={form.poster} onChange={(e) => setForm({ ...form, poster: e.target.value })} />
             <label className="text-xs text-muted">
               อัปโหลดปก (ไม่เกิน 1.5MB)
@@ -463,6 +483,16 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
                 }}
               />
             </label>
+            {form.id ? (
+              <AdminOgCard
+                titleId={form.id}
+                poster={form.poster}
+                originalTitle={form.originalTitle ?? ""}
+                year={form.year}
+                siteLabel={DEFAULT_SITE_NAME}
+                onToast={onToast}
+              />
+            ) : null}
             <label className="flex items-center gap-2 text-sm">
               <input type="checkbox" checked={form.vip} onChange={(e) => setForm({ ...form, vip: e.target.checked })} />
               VIP
@@ -741,6 +771,8 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
           ) : null}
         </div>
       ) : null}
+
+      {tab === "featured" ? <AdminFeatured onToast={onToast} onChanged={onChanged} /> : null}
 
       {tab === "online" ? <AdminOnlinePanel onToast={onToast} /> : null}
 

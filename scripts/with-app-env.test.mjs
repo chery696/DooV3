@@ -59,8 +59,19 @@ test("an explicit process-env override wins over the file", () => {
   assert.equal(merged.PATH, "/usr/bin");
 });
 
-test("the template ships auth off", () => {
-  assert.deepEqual(readAppEnv(projectRoot()), { VITE_AUTH_ENABLED: "false" });
+/**
+ * This app ships sign-in ON, so the workspace must declare it explicitly. The
+ * assertion stays data-driven: whatever the file declares is what every wrapped
+ * command has to see, which is the invariant the wrapper exists to guarantee.
+ */
+const WORKSPACE_AUTH_FLAG = readAppEnv(projectRoot()).VITE_AUTH_ENABLED;
+
+test("the workspace declares its auth flag explicitly", () => {
+  assert.equal(
+    WORKSPACE_AUTH_FLAG,
+    "true",
+    "this app ships sign-in on — .grok/app-env.json must say VITE_AUTH_ENABLED=true",
+  );
 });
 
 test("vite loadEnv resolves the wrapped value", () => {
@@ -80,7 +91,7 @@ test("the wrapped command runs with the app env applied", async () => {
     "-e",
     PRINT_FLAG,
   ]);
-  assert.equal(stdout, "false");
+  assert.equal(stdout, WORKSPACE_AUTH_FLAG);
 });
 
 test("the wrapped command sees an explicit override, not the file value", async () => {
@@ -124,5 +135,5 @@ test("the CLI still runs when invoked through a symlinked path", async () => {
     "-e",
     PRINT_FLAG,
   ]);
-  assert.equal(stdout, "false");
+  assert.equal(stdout, WORKSPACE_AUTH_FLAG);
 });

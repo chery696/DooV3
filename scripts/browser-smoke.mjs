@@ -92,6 +92,8 @@ let browser = null;
 try {
   browser = await chromium.launch({
     headless: true,
+    // Sandboxes that ship a system Chromium (no Playwright download) set this.
+    executablePath: process.env.CHROMIUM_PATH || undefined,
     args: ["--no-sandbox", "--disable-dev-shm-usage"],
   });
 

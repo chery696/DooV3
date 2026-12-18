@@ -5,6 +5,8 @@
 export type JsonLd = Record<string, unknown>;
 import type { SeoEpisode, SeoTitle } from "./model.ts";
 import { isSeriesKind, titlePath, episodePath, categoryPath } from "./paths.ts";
+import { ogImageHref } from "../og/og-core.ts";
+import { ogServeBaseFromEnv } from "../og/og-s3.ts";
 
 type Ctx = {
   siteUrl: string;
@@ -109,7 +111,14 @@ export function breadcrumbJsonLd(items: Crumb[]): JsonLd {
 }
 
 export function posterUrl(ctx: Ctx, title: SeoTitle): string {
-  const raw = title.ogImage || title.poster;
+  const card = ogImageHref({
+    siteUrl: ctx.siteUrl,
+    ogImage: title.ogImage,
+    version: title.ogImageVersion,
+    serveBase: ogServeBaseFromEnv(),
+  });
+  if (card) return card;
+  const raw = title.poster;
   if (!raw) return "";
   return /^https?:\/\//i.test(raw) ? raw : `${ctx.siteUrl}${raw.startsWith("/") ? "" : "/"}${raw}`;
 }
@@ -183,6 +192,7 @@ export function episodeJsonLd(
     "@type": "TVEpisode",
     "@id": `${canonical}#episode`,
     name: episode.title || `ตอนที่ ${episode.no}`,
+    alternateName: title.originalTitle || undefined,
     episodeNumber: episode.no,
     description: title.synopsis || title.blurb,
     image: img || undefined,

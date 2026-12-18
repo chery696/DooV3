@@ -58,8 +58,19 @@ test("non-.sql entries are dropped (readdir also yields the auth/ directory)", (
 
 test("the auth schema ships outside the globbed directory", () => {
   const migrationsDir = join(projectRoot(), "migrations");
-  assert.deepEqual(pendingMigrations(readdirSync(migrationsDir), []), []);
-  assert.ok(readdirSync(join(migrationsDir, "auth")).includes("0001_auth.sql"));
+  const entries = readdirSync(migrationsDir);
+  // This app ships its own schema, so the globbed list is non-empty. The
+  // invariant: only top-level .sql files are applied — the source under
+  // migrations/auth/ never joins the run.
+  const pending = pendingMigrations(entries, []);
+  const topLevel = entries.filter((name) => name.endsWith(".sql")).sort();
+  assert.ok(pending.length > 0, "this app ships numbered migrations");
+  assert.deepEqual(pending.map(({ path }) => path), topLevel);
+  assert.ok(
+    pending.every(({ path }) => !path.includes("/")),
+    "a subdirectory migration must never be globbed",
+  );
+  assert.ok(readdirSync(join(migrationsDir, "auth")).includes(AUTH_MIGRATION));
 });
 
 test("this workspace's auth schema copy is byte-identical to its source", () => {

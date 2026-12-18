@@ -25,6 +25,18 @@ import {
 } from "@/lib/vip/codes";
 import { redeemVipCodeTx } from "@/lib/vip/redeem.server";
 import { normalizeChatDraft } from "@/lib/chat/policy";
+import { composeOgTitle, ogImageHref, sanitizeOriginalTitle } from "@/lib/og/og-core";
+import { ogServeBaseFromEnv } from "@/lib/og/og-s3";
+import { getSiteConfig } from "@/lib/seo/config";
+import {
+  backfillStatus,
+  cancelBackfill,
+  enqueueOgImage,
+  lastBackfill,
+  ogStatusFor,
+  startBackfill,
+  type BackfillRunRow,
+} from "@/lib/og/og-queue.server";
 import { maskIp, ONLINE_WINDOW_MS } from "@/lib/presence/presence";
 import {
   enforceMemoryRateLimit,
@@ -61,6 +73,29 @@ import { scanHddIntoCatalog } from "@/lib/media/scan.server";
 import { uploadLimits } from "@/lib/media/upload.server";
 import { resolveSrc, type Movie } from "./catalog";
 import { invalidateSeoCache } from "@/lib/seo/cache.server";
+import { decideAdminAccess } from "@/lib/auth/admin-access";
+import {
+  FEATURED_DESCRIPTION_MAX,
+  FEATURED_TITLE_MAX,
+  overrideOrNull,
+  type FeaturedCard,
+} from "@/lib/featured/featured-core";
+import {
+  FeaturedError,
+  addFeaturedItem,
+  getPublicFeatured,
+  invalidateFeaturedCache,
+  listAdminFeatured,
+  moveFeaturedItem,
+  removeFeaturedItem,
+  searchTitlesForFeatured,
+  toggleFeaturedItem,
+  updateFeaturedItem,
+  type AdminFeaturedPayload,
+  type FeaturedSearchResult,
+} from "@/lib/featured/featured.server";
+
+export type { AdminFeaturedPayload, FeaturedSearchResult };
 
 export type Mine = {
   name: string;
@@ -279,25 +314,31 @@ async function requireActive(sql: Sql, userId: string): Promise<ProfileRow> {
 
 async function requireAdmin(sql: Sql, userId: string): Promise<ProfileRow> {
   const profile = await ensureProfile(sql, userId);
-  if (profile.role !== "admin") {
-    await logSecurityEvent(sql, { kind: "admin_denied", actorId: userId, detail: "role=member" });
-    // Hide the whole admin surface: non-admins get the same 404 as a missing page.
-    try {
-      const { setResponseStatus } = await import("@tanstack/react-start/server");
-      setResponseStatus(404);
-    } catch {
-      /* outside a request context (tests/build) */
-    }
-    throw notFound();
-  }
-  if (profile.banned) throw new Error("บัญชีถูกระงับ");
-  // A stolen password must not be enough to open the admin desk. The owner has to
-  // finish TOTP enrollment first; that flow uses the auth API, not this guard.
   const mfa = await sql<{ twoFactorEnabled: boolean }>`
     select coalesce("twoFactorEnabled", false) as "twoFactorEnabled" from "user" where id = ${userId}
   `;
-  if (!mfa[0]?.twoFactorEnabled) {
-    await logSecurityEvent(sql, { kind: "admin_denied", actorId: userId, detail: "mfa_required" });
+  const access = decideAdminAccess({
+    role: profile.role,
+    banned: Boolean(profile.banned),
+    twoFactorEnabled: Boolean(mfa[0]?.twoFactorEnabled),
+  });
+  if (!access.ok) {
+    if (access.reason === "banned") throw new Error("บัญชีถูกระงับ");
+    await logSecurityEvent(sql, {
+      kind: "admin_denied",
+      actorId: userId,
+      detail: access.reason === "role" ? "role=member" : "mfa_required",
+    });
+    if (access.reason === "role") {
+      // Hide the whole admin surface: non-admins get the same 404 as a missing page.
+      try {
+        const { setResponseStatus } = await import("@tanstack/react-start/server");
+        setResponseStatus(404);
+      } catch {
+        /* outside a request context (tests/build) */
+      }
+      throw notFound();
+    }
     throw new Error("ต้องเปิดใช้การยืนยันตัวตน 2 ขั้น (2FA) ที่หน้าโปรไฟล์ก่อนใช้หน้าแอดมิน");
   }
   // Broad ceiling for every admin server function; heavy operations add their
@@ -320,6 +361,7 @@ type Flat = {
   audio: string;
   score: number;
   poster: string;
+  original_title: string | null;
   blurb: string;
   synopsis: string;
   parent_cat: string;
@@ -361,6 +403,7 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
         audio: row.audio ? row.audio.split(",").filter(Boolean) : [],
         score: Number(row.score),
         poster: row.poster,
+        originalTitle: row.original_title || "",
         desc: row.blurb,
         full: row.synopsis,
         parentCat: row.parent_cat,
@@ -422,7 +465,8 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
 
 const TITLE_SQL = `
   select t.id, t.slug, t.title, t.year, t.kind, t.region, t.cat, t.genre, t.vip, t.price,
-         t.audio, t.score, t.poster, t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
+         t.audio, t.score, t.poster, coalesce(t.original_title, '') as original_title,
+         t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
          e.id as ep_id, e.no as ep_no, e.dur, e.src, e.subtitle,
          coalesce(e.source_type, 'url') as source_type, coalesce(e.fallback_url, '') as fallback_url,
          coalesce(e.hdd_key, '') as hdd_key, coalesce(e.storage_key, '') as storage_key,
@@ -803,6 +847,7 @@ export type TitleInput = {
   audio: string;
   score: number;
   poster: string;
+  originalTitle?: string;
   blurb: string;
   synopsis: string;
   parentCat: string;
@@ -832,6 +877,7 @@ export const saveTitle = createServerFn({ method: "POST" })
       vip: Boolean(input.vip),
       audio: clampText(input.audio, 300),
       poster: poster ? (resolveSrc(poster) || "") : "",
+      originalTitle: sanitizeOriginalTitle(input.originalTitle),
       blurb: clampText(input.blurb, 1000),
       synopsis: clampText(input.synopsis, 8000),
       kind: clampText(input.kind, 40) || "หนัง",
@@ -850,7 +896,9 @@ export const saveTitle = createServerFn({ method: "POST" })
     const taken = await sql<{ id: number }>`select id from titles where slug = ${data.slug}`;
     if (taken[0] && taken[0].id !== data.id) throw new Error("slug นี้ถูกใช้แล้ว");
     if (data.id) {
-      const prev = await sql<{ slug: string }>`select slug from titles where id = ${data.id}`;
+      const prev = await sql<{ slug: string; poster: string | null; original_title: string | null }>`
+        select slug, poster, original_title from titles where id = ${data.id}
+      `;
       if (!prev[0]) throw new Error("ไม่พบเรื่องนี้");
       if (prev[0].slug !== data.slug) {
         await sql`
@@ -865,7 +913,8 @@ export const saveTitle = createServerFn({ method: "POST" })
           region = ${data.region}, cat = ${data.cat}, genre = ${data.genre}, vip = ${data.vip},
           price = ${data.price}, audio = ${data.audio}, score = ${data.score}, poster = ${data.poster},
           blurb = ${data.blurb}, synopsis = ${data.synopsis}, parent_cat = ${data.parentCat},
-          runtime = ${data.runtime}, status = ${data.status}, updated_at = now()
+          runtime = ${data.runtime}, status = ${data.status},
+          original_title = ${data.originalTitle || null}, updated_at = now()
         where id = ${data.id}
       `;
       await writeAudit(sql, {
@@ -875,17 +924,30 @@ export const saveTitle = createServerFn({ method: "POST" })
         target: String(data.id),
         detail: `${data.slug} · ${data.status}`,
       });
+      if ((prev[0].original_title ?? "") !== data.originalTitle) {
+        await writeAudit(sql, {
+          actorId: context.userId,
+          actorLabel: me.email,
+          action: "title.original_title",
+          target: String(data.id),
+          detail: data.originalTitle || "(ล้างค่า)",
+        });
+      }
       invalidateSeoCache();
+      // A new poster or a new original title means the share card is stale.
+      if (prev[0].poster !== data.poster || (prev[0].original_title ?? "") !== data.originalTitle) {
+        await enqueueOgImage(data.id);
+      }
       return { id: data.id };
     }
     const inserted = await sql<{ id: number }>`
       insert into titles (
-        slug, title, year, kind, region, cat, genre, vip, price, audio, score, poster, blurb, synopsis, parent_cat, runtime, status
+        slug, title, year, kind, region, cat, genre, vip, price, audio, score, poster, blurb, synopsis, parent_cat, runtime, status, original_title
       )
       values (
         ${data.slug}, ${data.title}, ${data.year}, ${data.kind}, ${data.region}, ${data.cat}, ${data.genre},
         ${data.vip}, ${data.price}, ${data.audio}, ${data.score}, ${data.poster}, ${data.blurb}, ${data.synopsis},
-        ${data.parentCat}, ${data.runtime}, ${data.status}
+        ${data.parentCat}, ${data.runtime}, ${data.status}, ${data.originalTitle || null}
       )
       returning id
     `;
@@ -908,6 +970,7 @@ export const saveTitle = createServerFn({ method: "POST" })
       }
     }
     invalidateSeoCache();
+    if (id) await enqueueOgImage(id);
     return { id, episodeId };
   });
 
@@ -3021,4 +3084,295 @@ export const getSecurityLogs = createServerFn({ method: "POST" })
     await requireAdmin(sql, context.userId);
     enforceMemoryRateLimit(`admin-security-logs:${context.userId}`, 30, 60);
     return listSecurityLogs(sql, data);
+  });
+
+
+// ── Featured carousel ───────────────────────────────────────────────────────
+
+export type FeaturedPayload = { items: FeaturedCard[]; usingFallback: boolean };
+
+/** Public home-page carousel: active rows in position order, 30 s memory cache. */
+export const getFeaturedItems = createServerFn({ method: "GET" }).handler(
+  async (): Promise<FeaturedPayload> => {
+    enforceRequestMemoryRateLimit("api-featured", 300, 60);
+    return readOrFallback<FeaturedPayload>(
+      "getFeaturedItems",
+      { items: [], usingFallback: false },
+      async () => {
+        const sql = await getSql();
+        return getPublicFeatured(sql);
+      },
+    );
+  },
+);
+
+const featuredIdSchema = z.object({ id: z.number().int().positive().max(2_000_000_000) });
+
+const featuredAddSchema = z.object({
+  mediaId: z.number().int().positive().max(2_000_000_000),
+  placement: z.enum(["top", "bottom"]).default("bottom"),
+});
+
+const featuredUpdateSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  customTitle: z.string().max(FEATURED_TITLE_MAX).nullish(),
+  customDescription: z.string().max(FEATURED_DESCRIPTION_MAX).nullish(),
+});
+
+const featuredMoveSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  direction: z.enum(["up", "down"]),
+});
+
+const featuredToggleSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  isActive: z.boolean(),
+});
+
+const featuredSearchSchema = z.object({ q: z.string().max(100) });
+
+/** Shared admin guard: server-side role + TOTP + rate limit, then a clean error. */
+async function runFeaturedWrite<T>(userId: string, limitKey: string, task: (sql: Sql) => Promise<T>): Promise<T> {
+  const sql = await getSql();
+  await requireAdmin(sql, userId);
+  await enforceRateLimit(sql, `admin-featured-${limitKey}:${userId}`, 60, 60);
+  try {
+    return await task(sql);
+  } catch (err) {
+    if (err instanceof FeaturedError) throw new Error(err.message);
+    throw err;
+  } finally {
+    invalidateFeaturedCache();
+  }
+}
+
+export const adminFeaturedList = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AdminFeaturedPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-featured-list:${context.userId}`, 120, 60);
+    return listAdminFeatured(sql);
+  });
+
+export const adminFeaturedSearch = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredSearchSchema.parse(input))
+  .handler(async ({ context, data }): Promise<FeaturedSearchResult[]> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-featured-search:${context.userId}`, 120, 60);
+    return searchTitlesForFeatured(sql, data.q);
+  });
+
+export const adminFeaturedAdd = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredAddSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "add", async (sql) => {
+      const result = await addFeaturedItem(sql, data.mediaId, data.placement);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.add",
+        target: String(result.id),
+        detail: `title ${data.mediaId} · ${data.placement}`,
+      });
+      return result;
+    });
+  });
+
+export const adminFeaturedUpdate = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredUpdateSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "update", async (sql) => {
+      const customTitle = overrideOrNull(data.customTitle, FEATURED_TITLE_MAX);
+      const customDescription = overrideOrNull(data.customDescription, FEATURED_DESCRIPTION_MAX);
+      await updateFeaturedItem(sql, data.id, customTitle, customDescription);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.update",
+        target: String(data.id),
+        detail: customTitle || customDescription ? "custom text set" : "custom text cleared",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedMove = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredMoveSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "move", async (sql) => {
+      await moveFeaturedItem(sql, data.id, data.direction);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.move",
+        target: String(data.id),
+        detail: data.direction,
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedToggle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredToggleSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "toggle", async (sql) => {
+      await toggleFeaturedItem(sql, data.id, data.isActive);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.toggle",
+        target: String(data.id),
+        detail: data.isActive ? "active" : "inactive",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedRemove = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredIdSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "remove", async (sql) => {
+      await removeFeaturedItem(sql, data.id);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.remove",
+        target: String(data.id),
+      });
+      return { ok: true };
+    });
+  });
+
+/* ------------------------------------------------------------------------- *
+ * Share cards (OG images)
+ * ------------------------------------------------------------------------- */
+
+const ogTitleIdSchema = z.object({ id: z.number().int().positive().max(2_000_000_000) });
+
+export type OgStatusPayload = {
+  id: number;
+  status: string;
+  error: string;
+  cardUrl: string;
+  shareTitle: string;
+  version: number;
+  updatedAt: string | null;
+};
+
+/** Admin-only card status, polled by the media form while a job runs. */
+export const adminOgStatus = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ogTitleIdSchema.parse(input))
+  .handler(async ({ context, data }): Promise<OgStatusPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-status:${context.userId}`, 240, 60);
+    const row = await ogStatusFor(data.id);
+    if (!row) throw new Error("ไม่พบเรื่องนี้");
+    const meta = await sql<{ title: string; original_title: string | null; year: number }>`
+      select title, original_title, year from titles where id = ${data.id} limit 1
+    `;
+    const head = meta[0];
+    return {
+      id: row.id,
+      status: row.status,
+      error: row.error,
+      cardUrl: ogImageHref({
+        siteUrl: getSiteConfig().siteUrl,
+        ogImage: row.ogImage,
+        version: row.version,
+        serveBase: ogServeBaseFromEnv(),
+      }),
+      shareTitle: composeOgTitle({
+        title: head?.title ?? "",
+        originalTitle: head?.original_title ?? "",
+        year: head?.year,
+      }),
+      version: row.version,
+      updatedAt: row.updatedAt,
+    };
+  });
+
+/** Queue a manual rebuild; the request returns before the render starts. */
+export const adminRegenerateOg = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => ogTitleIdSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-regen:${context.userId}`, 30, 60);
+    const rows = await sql<{ id: number }>`select id from titles where id = ${data.id} limit 1`;
+    if (!rows[0]) throw new Error("ไม่พบเรื่องนี้");
+    await writeAudit(sql, {
+      actorId: context.userId,
+      actorLabel: me.email,
+      action: "og.regenerate",
+      target: String(data.id),
+      detail: "manual",
+    });
+    await enqueueOgImage(data.id);
+    return { ok: true, queued: true };
+  });
+
+export type OgBackfillPayload = {
+  running: boolean;
+  total: number;
+  done: number;
+  failed: number;
+  skipped: number;
+  startedAt: string | null;
+  /** Last run stored in the database — survives a restart. */
+  last: BackfillRunRow | null;
+};
+
+/** Catalog backfill: one card at a time through the same queue, resumable. */
+export const adminOgBackfillStatus = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill-status:${context.userId}`, 240, 60);
+    return { ...backfillStatus(), last: await lastBackfill() };
+  });
+
+export const adminStartOgBackfill = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => z.object({ password: z.string().min(1).max(200) }).parse(input))
+  .handler(async ({ context, data }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill:${context.userId}`, 5, 60);
+    await requireAdminStepUp(sql, context.userId, data.password);
+    const state = await startBackfill({ id: context.userId, label: me.email });
+    return { ...state, last: await lastBackfill() };
+  });
+
+export const adminCancelOgBackfill = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<OgBackfillPayload> => {
+    const sql = await getSql();
+    const me = await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-og-backfill-cancel:${context.userId}`, 30, 60);
+    const state = cancelBackfill();
+    await writeAudit(sql, {
+      actorId: context.userId,
+      actorLabel: me.email,
+      action: "og.backfill.cancel",
+      target: "catalog",
+      detail: `${state.done}/${state.total}`,
+    });
+    return { ...state, last: await lastBackfill() };
   });

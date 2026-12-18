@@ -27,6 +27,7 @@ import { Route as ApiPresenceRouteImport } from './routes/api/presence'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
 import { Route as MovieIndexRouteImport } from './routes/movie.index'
 import { Route as MovieSlugRouteImport } from './routes/movie.$slug'
+import { Route as OgFileRouteImport } from './routes/og.$file'
 import { Route as PagePageRouteImport } from './routes/page.$page'
 import { Route as TSlugRouteImport } from './routes/t.$slug'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -128,6 +129,11 @@ const MovieSlugRoute = MovieSlugRouteImport.update({
   path: '/movie/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const OgFileRoute = OgFileRouteImport.update({
+  id: '/og/$file',
+  path: '/og/$file',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PagePageRoute = PagePageRouteImport.update({
   id: '/page/$page',
   path: '/page/$page',
@@ -197,6 +203,7 @@ export interface FileRoutesByFullPath {
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
   '/movie/$slug': typeof MovieSlugRoute
+  '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
   '/t/$slug': typeof TSlugRoute
   '/movie/': typeof MovieIndexRoute
@@ -227,6 +234,7 @@ export interface FileRoutesByTo {
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
   '/movie/$slug': typeof MovieSlugRoute
+  '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
   '/t/$slug': typeof TSlugRoute
   '/movie': typeof MovieIndexRoute
@@ -258,6 +266,7 @@ export interface FileRoutesById {
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
   '/movie/$slug': typeof MovieSlugRoute
+  '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
   '/t/$slug': typeof TSlugRoute
   '/movie/': typeof MovieIndexRoute
@@ -290,6 +299,7 @@ export interface FileRouteTypes {
     | '/api/presence'
     | '/category/$slug'
     | '/movie/$slug'
+    | '/og/$file'
     | '/page/$page'
     | '/t/$slug'
     | '/movie/'
@@ -320,6 +330,7 @@ export interface FileRouteTypes {
     | '/api/presence'
     | '/category/$slug'
     | '/movie/$slug'
+    | '/og/$file'
     | '/page/$page'
     | '/t/$slug'
     | '/movie'
@@ -350,6 +361,7 @@ export interface FileRouteTypes {
     | '/api/presence'
     | '/category/$slug'
     | '/movie/$slug'
+    | '/og/$file'
     | '/page/$page'
     | '/t/$slug'
     | '/movie/'
@@ -381,6 +393,7 @@ export interface RootRouteChildren {
   ApiPresenceRoute: typeof ApiPresenceRoute
   CategorySlugRoute: typeof CategorySlugRoute
   MovieSlugRoute: typeof MovieSlugRoute
+  OgFileRoute: typeof OgFileRoute
   PagePageRoute: typeof PagePageRoute
   TSlugRoute: typeof TSlugRoute
   MovieIndexRoute: typeof MovieIndexRoute
@@ -522,6 +535,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof MovieSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/og/$file': {
+      id: '/og/$file'
+      path: '/og/$file'
+      fullPath: '/og/$file'
+      preLoaderRoute: typeof OgFileRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/page/$page': {
       id: '/page/$page'
       path: '/page/$page'
@@ -613,6 +633,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiPresenceRoute: ApiPresenceRoute,
   CategorySlugRoute: CategorySlugRoute,
   MovieSlugRoute: MovieSlugRoute,
+  OgFileRoute: OgFileRoute,
   PagePageRoute: PagePageRoute,
   TSlugRoute: TSlugRoute,
   MovieIndexRoute: MovieIndexRoute,

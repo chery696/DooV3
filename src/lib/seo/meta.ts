@@ -3,6 +3,8 @@ import { cleanText, truncateSeo } from "./text.ts";
 
 export const TITLE_MAX = 60;
 export const DESCRIPTION_MAX = 155;
+/** Share cards wrap, so the social headline can breathe past the 60-char <title>. */
+export const OG_TITLE_MAX = 110;
 
 export type MetaEntry =
   | { title: string }
@@ -22,6 +24,11 @@ export type PageMetaInput = {
   image?: string;
   imageWidth?: number;
   imageHeight?: number;
+  /**
+   * Share-card headline when it should differ from <title> (for example the
+   * Thai name plus the original title). Never changes the document title.
+   */
+  ogTitle?: string;
   /** og:type — website | video.movie | video.tv_show | video.episode | article */
   type?: string;
   siteName: string;
@@ -81,6 +88,7 @@ export function serializeJsonLdList(nodes: (Record<string, unknown> | null | und
  */
 export function buildPageMeta(input: PageMetaInput, config?: Pick<SiteConfig, "defaultOgImage">): PageHead {
   const title = truncateSeo(input.title, TITLE_MAX);
+  const shareTitle = truncateSeo(input.ogTitle?.trim() || input.title, OG_TITLE_MAX);
   const description = truncateSeo(input.description, DESCRIPTION_MAX);
   const image = input.image || config?.defaultOgImage || "";
   const type = input.type || "website";
@@ -93,22 +101,22 @@ export function buildPageMeta(input: PageMetaInput, config?: Pick<SiteConfig, "d
     { title },
     { name: "description", content: description },
     { name: "robots", content: robots },
-    { property: "og:title", content: title },
+    { property: "og:title", content: shareTitle },
     { property: "og:description", content: description },
     { property: "og:type", content: type },
     { property: "og:url", content: input.canonical },
     { property: "og:site_name", content: input.siteName },
     { property: "og:locale", content: locale },
     { name: "twitter:card", content: "summary_large_image" },
-    { name: "twitter:title", content: title },
+    { name: "twitter:title", content: shareTitle },
     { name: "twitter:description", content: description },
   ];
   if (image) {
     meta.push(
       { property: "og:image", content: image },
-      { property: "og:image:alt", content: title },
+      { property: "og:image:alt", content: shareTitle },
       { name: "twitter:image", content: image },
-      { name: "twitter:image:alt", content: title },
+      { name: "twitter:image:alt", content: shareTitle },
     );
     if (input.imageWidth) meta.push({ property: "og:image:width", content: String(input.imageWidth) });
     if (input.imageHeight) meta.push({ property: "og:image:height", content: String(input.imageHeight) });

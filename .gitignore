@@ -1,5 +1,9 @@
 node_modules/
 dist/
+.vercel/
+.data/
+screenshots/*.png
 .env
 .env.*
+!.env.example
 *.log

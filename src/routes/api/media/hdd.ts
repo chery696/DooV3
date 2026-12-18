@@ -96,8 +96,9 @@ function withConcurrencySlot(response: Response, release: () => void): Response 
 }
 
 async function isPlayable(key: string): Promise<boolean> {
-  // A cover is public by key (image extensions only); a video needs a published episode.
-  if (key.startsWith("posters/")) return isImageFile(key);
+  // A cover or generated share card is public by key (image extensions only);
+  // a video needs a published episode.
+  if (key.startsWith("posters/") || key.startsWith("og/")) return isImageFile(key);
   return playableKeys.remember(key, () => hasPublishedEpisode(key));
 }
 
@@ -183,7 +184,12 @@ async function handle(request: Request, cors: Headers): Promise<Response> {
 
   if (local) {
     cors.set("content-type", local.mime);
-    cors.set("cache-control", "private, max-age=0, must-revalidate");
+    // Generated share cards never change under the same key+version, so social
+    // crawlers and browsers may keep them for a year.
+    cors.set(
+      "cache-control",
+      key.startsWith("og/") ? "public, max-age=31536000, immutable" : "private, max-age=0, must-revalidate",
+    );
     if (local.status === 206) {
       cors.set("content-range", `bytes ${local.start}-${local.end}/${local.size}`);
     }

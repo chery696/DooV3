@@ -4,7 +4,6 @@ import {
   Bookmark,
   ChevronLeft,
   ChevronRight,
-  Clapperboard,
   Coins,
   Download,
   FolderOpen,
@@ -15,7 +14,6 @@ import {
   Menu,
   MessageSquare,
   Moon,
-  Play,
   Search,
   Send,
   Shield,
@@ -63,6 +61,8 @@ import { AuthPanel } from "./AuthPanel";
 import { AdminDesk } from "./AdminDesk";
 import { ChatWidget, VipRedeemCard } from "./UserExtras";
 import { VideoPlayer } from "./VideoPlayer";
+import { FeaturedCarousel } from "./FeaturedCarousel";
+import type { FeaturedCard } from "@/lib/featured/featured-core";
 
 type View =
   | { name: "home" }
@@ -84,10 +84,13 @@ const field =
 
 export function ChemApp({
   initialCatalog = [],
+  initialFeatured = [],
   boot,
   seoLead,
 }: {
   initialCatalog?: Movie[];
+  /** Admin-managed carousel rows, server-rendered on the home route. */
+  initialFeatured?: FeaturedCard[];
   boot?: { slug: string; ep: number };
   /** Server-rendered SEO content for movie/series/episode routes. */
   seoLead?: ReactNode;
@@ -537,7 +540,7 @@ export function ChemApp({
         </div>
       </aside>
 
-      <div className="mx-auto grid max-w-7xl gap-5 px-3 py-4 pb-28 sm:px-5 lg:grid-cols-[15.5rem_1fr] lg:pb-10">
+      <div className="mx-auto grid max-w-7xl gap-5 px-3 py-4 pb-28 sm:px-5 lg:grid-cols-[15.5rem_minmax(0,1fr)] lg:pb-10">
         <aside className="sticky top-20 hidden self-start lg:block">
           <button type="button" className="mb-3 h-11 w-full rounded-xl bg-accent font-semibold text-on-accent" onClick={() => go({ name: "request" })}>
             ขอหนัง
@@ -562,7 +565,7 @@ export function ChemApp({
               featured={view.name === "home" && !query && filtersClean}
               title={headingText}
               movies={visible}
-              hero={catalog.find((m) => m.vip) ?? catalog[0]}
+              featuredItems={initialFeatured}
               draft={draft}
               setDraft={setDraft}
               cats={cats}
@@ -813,7 +816,7 @@ function Library({
   featured,
   title,
   movies,
-  hero,
+  featuredItems,
   draft,
   setDraft,
   cats,
@@ -826,7 +829,7 @@ function Library({
   featured: boolean;
   title: string;
   movies: Movie[];
-  hero?: Movie;
+  featuredItems: FeaturedCard[];
   draft: Filters;
   setDraft: (f: Filters) => void;
   cats: string[];
@@ -838,30 +841,7 @@ function Library({
 }) {
   return (
     <div className="flex flex-col gap-4">
-      {featured && hero ? (
-        <section className="overflow-hidden rounded-2xl border border-line bg-panel">
-          <div className="grid md:grid-cols-[13rem_1fr]">
-            <img src={hero.poster} alt="" loading="eager" decoding="async" className="aspect-[2/3] h-full w-full object-cover" />
-            <div className="flex flex-col justify-center gap-3 p-5 md:p-7">
-              <div className="flex flex-wrap gap-2">
-                <Badge vip={hero.vip} />
-                {hero.audio.map((a) => (
-                  <span key={a} className="rounded-full border border-line px-2.5 py-1 text-xs text-muted">{a}</span>
-                ))}
-              </div>
-              <h1 className="text-2xl font-extrabold leading-tight md:text-4xl">{hero.title}</h1>
-              <p className="max-w-xl text-sm leading-relaxed text-muted">
-                {hero.year} · {hero.score.toFixed(1)} · {hero.desc}
-              </p>
-              <div>
-                <button type="button" className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 font-semibold text-on-accent" onClick={() => onOpen(hero.id)}>
-                  <Play className="size-4 fill-current" /> เล่นตอนที่ 1
-                </button>
-              </div>
-            </div>
-          </div>
-        </section>
-      ) : null}
+      {featured ? <FeaturedCarousel items={featuredItems} /> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Select label="คลังหนัง" value={draft.cat} options={cats} onChange={(cat) => setDraft({ ...draft, cat })} />
