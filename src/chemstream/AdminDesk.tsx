@@ -31,6 +31,7 @@ import {
 } from "./api";
 import { AdminEpisodes } from "./AdminEpisodes";
 import { AdminChatPanel, AdminOnlinePanel, AdminVipCodesPanel } from "./AdminOps";
+import { AdminFeatured } from "./AdminFeatured";
 import { AdminSmb } from "./AdminSmb";
 import { resolveSrc, sanitizeHddKey } from "@/lib/media/source";
 import { uploadFileToEpisode } from "./upload-client";
@@ -39,7 +40,7 @@ const field =
   "w-full rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm text-fg outline-none";
 
 type Board = Awaited<ReturnType<typeof adminBoard>>;
-type Tab = "titles" | "eps" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
+type Tab = "titles" | "eps" | "featured" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
 
 const emptyTitle = (): TitleInput => ({
   slug: "",
@@ -219,6 +220,7 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
           [
             ["titles", `เนื้อหา (${board?.titles.length ?? 0})`],
             ["eps", "ตอน"],
+            ["featured", "แนะนำหน้าแรก"],
             ["req", `ขอหนัง (${board?.requests.length ?? 0})`],
             ["rep", `แจ้งเสีย (${board?.reports.length ?? 0})`],
             ["people", `สมาชิก (${board?.members.length ?? 0})`],
@@ -741,6 +743,8 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
           ) : null}
         </div>
       ) : null}
+
+      {tab === "featured" ? <AdminFeatured onToast={onToast} onChanged={onChanged} /> : null}
 
       {tab === "online" ? <AdminOnlinePanel onToast={onToast} /> : null}
 

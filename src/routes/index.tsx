@@ -1,6 +1,6 @@
 import { createFileRoute, notFound, redirect } from "@tanstack/react-router";
 import { ChemApp } from "@/chemstream/ChemApp";
-import { getCatalog } from "@/chemstream/api";
+import { getCatalog, getFeaturedItems } from "@/chemstream/api";
 import { SeoDiscoveryBlock } from "@/components/seo/SeoSite";
 import { absoluteUrl } from "@/lib/seo/config";
 import { HOME_PAGE_SIZE } from "@/lib/seo/feeds";
@@ -54,7 +54,11 @@ export const Route = createFileRoute("/")({
     year: search.year ?? "",
   }),
   loader: async ({ deps }) => {
-    const [catalog, seoCatalog] = await Promise.all([getCatalog(), getSeoCatalogFn()]);
+    const [catalog, seoCatalog, featured] = await Promise.all([
+      getCatalog(),
+      getSeoCatalogFn(),
+      getFeaturedItems(),
+    ]);
     // Legacy /?id=xx → 301 to canonical slug URL.
     if (deps.id) {
       const found = lookupTitleById(seoCatalog, deps.id);
@@ -66,9 +70,12 @@ export const Route = createFileRoute("/")({
     const hasFilter = Boolean(deps.q || deps.sort || deps.filter || deps.cat || deps.genre || deps.year);
     return {
       catalog,
+      featured: featured.items,
       seo: {
         ...seoCatalog.config,
-        heroPoster: absoluteUrl(seoCatalog.config.siteUrl, catalog[0]?.poster || newestAll[0]?.poster || "/og.jpg"),
+        // LCP preload must point at the image the first carousel card renders.
+        // Kept same-origin (relative) so a dev SITE_URL can never preload a dead host.
+        heroPoster: featured.items[0]?.poster || catalog[0]?.poster || newestAll[0]?.poster || "/og.jpg",
         categories: seoCatalog.categories,
         totalTitles: seoCatalog.titles.length,
         pageTitles: items,
@@ -116,10 +123,10 @@ export const Route = createFileRoute("/")({
 });
 
 function Home() {
-  const { catalog, seo } = Route.useLoaderData();
+  const { catalog, seo, featured } = Route.useLoaderData();
   return (
     <>
-      <ChemApp initialCatalog={catalog} />
+      <ChemApp initialCatalog={catalog} initialFeatured={featured} />
       <SeoDiscoveryBlock
         titles={seo.pageTitles}
         categories={seo.categories}

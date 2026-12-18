@@ -61,6 +61,29 @@ import { scanHddIntoCatalog } from "@/lib/media/scan.server";
 import { uploadLimits } from "@/lib/media/upload.server";
 import { resolveSrc, type Movie } from "./catalog";
 import { invalidateSeoCache } from "@/lib/seo/cache.server";
+import { decideAdminAccess } from "@/lib/auth/admin-access";
+import {
+  FEATURED_DESCRIPTION_MAX,
+  FEATURED_TITLE_MAX,
+  overrideOrNull,
+  type FeaturedCard,
+} from "@/lib/featured/featured-core";
+import {
+  FeaturedError,
+  addFeaturedItem,
+  getPublicFeatured,
+  invalidateFeaturedCache,
+  listAdminFeatured,
+  moveFeaturedItem,
+  removeFeaturedItem,
+  searchTitlesForFeatured,
+  toggleFeaturedItem,
+  updateFeaturedItem,
+  type AdminFeaturedPayload,
+  type FeaturedSearchResult,
+} from "@/lib/featured/featured.server";
+
+export type { AdminFeaturedPayload, FeaturedSearchResult };
 
 export type Mine = {
   name: string;
@@ -279,25 +302,31 @@ async function requireActive(sql: Sql, userId: string): Promise<ProfileRow> {
 
 async function requireAdmin(sql: Sql, userId: string): Promise<ProfileRow> {
   const profile = await ensureProfile(sql, userId);
-  if (profile.role !== "admin") {
-    await logSecurityEvent(sql, { kind: "admin_denied", actorId: userId, detail: "role=member" });
-    // Hide the whole admin surface: non-admins get the same 404 as a missing page.
-    try {
-      const { setResponseStatus } = await import("@tanstack/react-start/server");
-      setResponseStatus(404);
-    } catch {
-      /* outside a request context (tests/build) */
-    }
-    throw notFound();
-  }
-  if (profile.banned) throw new Error("บัญชีถูกระงับ");
-  // A stolen password must not be enough to open the admin desk. The owner has to
-  // finish TOTP enrollment first; that flow uses the auth API, not this guard.
   const mfa = await sql<{ twoFactorEnabled: boolean }>`
     select coalesce("twoFactorEnabled", false) as "twoFactorEnabled" from "user" where id = ${userId}
   `;
-  if (!mfa[0]?.twoFactorEnabled) {
-    await logSecurityEvent(sql, { kind: "admin_denied", actorId: userId, detail: "mfa_required" });
+  const access = decideAdminAccess({
+    role: profile.role,
+    banned: Boolean(profile.banned),
+    twoFactorEnabled: Boolean(mfa[0]?.twoFactorEnabled),
+  });
+  if (!access.ok) {
+    if (access.reason === "banned") throw new Error("บัญชีถูกระงับ");
+    await logSecurityEvent(sql, {
+      kind: "admin_denied",
+      actorId: userId,
+      detail: access.reason === "role" ? "role=member" : "mfa_required",
+    });
+    if (access.reason === "role") {
+      // Hide the whole admin surface: non-admins get the same 404 as a missing page.
+      try {
+        const { setResponseStatus } = await import("@tanstack/react-start/server");
+        setResponseStatus(404);
+      } catch {
+        /* outside a request context (tests/build) */
+      }
+      throw notFound();
+    }
     throw new Error("ต้องเปิดใช้การยืนยันตัวตน 2 ขั้น (2FA) ที่หน้าโปรไฟล์ก่อนใช้หน้าแอดมิน");
   }
   // Broad ceiling for every admin server function; heavy operations add their
@@ -3021,4 +3050,174 @@ export const getSecurityLogs = createServerFn({ method: "POST" })
     await requireAdmin(sql, context.userId);
     enforceMemoryRateLimit(`admin-security-logs:${context.userId}`, 30, 60);
     return listSecurityLogs(sql, data);
+  });
+
+
+// ── Featured carousel ───────────────────────────────────────────────────────
+
+export type FeaturedPayload = { items: FeaturedCard[]; usingFallback: boolean };
+
+/** Public home-page carousel: active rows in position order, 30 s memory cache. */
+export const getFeaturedItems = createServerFn({ method: "GET" }).handler(
+  async (): Promise<FeaturedPayload> => {
+    enforceRequestMemoryRateLimit("api-featured", 300, 60);
+    return readOrFallback<FeaturedPayload>(
+      "getFeaturedItems",
+      { items: [], usingFallback: false },
+      async () => {
+        const sql = await getSql();
+        return getPublicFeatured(sql);
+      },
+    );
+  },
+);
+
+const featuredIdSchema = z.object({ id: z.number().int().positive().max(2_000_000_000) });
+
+const featuredAddSchema = z.object({
+  mediaId: z.number().int().positive().max(2_000_000_000),
+  placement: z.enum(["top", "bottom"]).default("bottom"),
+});
+
+const featuredUpdateSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  customTitle: z.string().max(FEATURED_TITLE_MAX).nullish(),
+  customDescription: z.string().max(FEATURED_DESCRIPTION_MAX).nullish(),
+});
+
+const featuredMoveSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  direction: z.enum(["up", "down"]),
+});
+
+const featuredToggleSchema = z.object({
+  id: z.number().int().positive().max(2_000_000_000),
+  isActive: z.boolean(),
+});
+
+const featuredSearchSchema = z.object({ q: z.string().max(100) });
+
+/** Shared admin guard: server-side role + TOTP + rate limit, then a clean error. */
+async function runFeaturedWrite<T>(userId: string, limitKey: string, task: (sql: Sql) => Promise<T>): Promise<T> {
+  const sql = await getSql();
+  await requireAdmin(sql, userId);
+  await enforceRateLimit(sql, `admin-featured-${limitKey}:${userId}`, 60, 60);
+  try {
+    return await task(sql);
+  } catch (err) {
+    if (err instanceof FeaturedError) throw new Error(err.message);
+    throw err;
+  } finally {
+    invalidateFeaturedCache();
+  }
+}
+
+export const adminFeaturedList = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<AdminFeaturedPayload> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-featured-list:${context.userId}`, 120, 60);
+    return listAdminFeatured(sql);
+  });
+
+export const adminFeaturedSearch = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredSearchSchema.parse(input))
+  .handler(async ({ context, data }): Promise<FeaturedSearchResult[]> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-featured-search:${context.userId}`, 120, 60);
+    return searchTitlesForFeatured(sql, data.q);
+  });
+
+export const adminFeaturedAdd = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredAddSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "add", async (sql) => {
+      const result = await addFeaturedItem(sql, data.mediaId, data.placement);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.add",
+        target: String(result.id),
+        detail: `title ${data.mediaId} · ${data.placement}`,
+      });
+      return result;
+    });
+  });
+
+export const adminFeaturedUpdate = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredUpdateSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "update", async (sql) => {
+      const customTitle = overrideOrNull(data.customTitle, FEATURED_TITLE_MAX);
+      const customDescription = overrideOrNull(data.customDescription, FEATURED_DESCRIPTION_MAX);
+      await updateFeaturedItem(sql, data.id, customTitle, customDescription);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.update",
+        target: String(data.id),
+        detail: customTitle || customDescription ? "custom text set" : "custom text cleared",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedMove = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredMoveSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "move", async (sql) => {
+      await moveFeaturedItem(sql, data.id, data.direction);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.move",
+        target: String(data.id),
+        detail: data.direction,
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedToggle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredToggleSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "toggle", async (sql) => {
+      await toggleFeaturedItem(sql, data.id, data.isActive);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.toggle",
+        target: String(data.id),
+        detail: data.isActive ? "active" : "inactive",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminFeaturedRemove = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => featuredIdSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runFeaturedWrite(context.userId, "remove", async (sql) => {
+      await removeFeaturedItem(sql, data.id);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "featured.remove",
+        target: String(data.id),
+      });
+      return { ok: true };
+    });
   });
