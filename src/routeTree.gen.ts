@@ -21,6 +21,7 @@ import { Route as SitemapMoviesDotxmlRouteImport } from './routes/sitemap-movies
 import { Route as SitemapPagesDotxmlRouteImport } from './routes/sitemap-pages[.]xml'
 import { Route as SitemapSeriesDotxmlRouteImport } from './routes/sitemap-series[.]xml'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
+import { Route as VersionRouteImport } from './routes/version'
 import { Route as WatchRouteImport } from './routes/watch'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiPresenceRouteImport } from './routes/api/presence'
@@ -97,6 +98,11 @@ const SitemapSeriesDotxmlRoute = SitemapSeriesDotxmlRouteImport.update({
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
   id: '/sitemap.xml',
   path: '/sitemap.xml',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VersionRoute = VersionRouteImport.update({
+  id: '/version',
+  path: '/version',
   getParentRoute: () => rootRouteImport,
 } as any)
 const WatchRoute = WatchRouteImport.update({
@@ -198,6 +204,7 @@ export interface FileRoutesByFullPath {
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-series.xml': typeof SitemapSeriesDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/version': typeof VersionRoute
   '/watch': typeof WatchRoute
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
@@ -229,6 +236,7 @@ export interface FileRoutesByTo {
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-series.xml': typeof SitemapSeriesDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/version': typeof VersionRoute
   '/watch': typeof WatchRoute
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
@@ -261,6 +269,7 @@ export interface FileRoutesById {
   '/sitemap-pages.xml': typeof SitemapPagesDotxmlRoute
   '/sitemap-series.xml': typeof SitemapSeriesDotxmlRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
+  '/version': typeof VersionRoute
   '/watch': typeof WatchRoute
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
@@ -294,6 +303,7 @@ export interface FileRouteTypes {
     | '/sitemap-pages.xml'
     | '/sitemap-series.xml'
     | '/sitemap.xml'
+    | '/version'
     | '/watch'
     | '/api/chat'
     | '/api/presence'
@@ -325,6 +335,7 @@ export interface FileRouteTypes {
     | '/sitemap-pages.xml'
     | '/sitemap-series.xml'
     | '/sitemap.xml'
+    | '/version'
     | '/watch'
     | '/api/chat'
     | '/api/presence'
@@ -356,6 +367,7 @@ export interface FileRouteTypes {
     | '/sitemap-pages.xml'
     | '/sitemap-series.xml'
     | '/sitemap.xml'
+    | '/version'
     | '/watch'
     | '/api/chat'
     | '/api/presence'
@@ -388,6 +400,7 @@ export interface RootRouteChildren {
   SitemapPagesDotxmlRoute: typeof SitemapPagesDotxmlRoute
   SitemapSeriesDotxmlRoute: typeof SitemapSeriesDotxmlRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
+  VersionRoute: typeof VersionRoute
   WatchRoute: typeof WatchRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiPresenceRoute: typeof ApiPresenceRoute
@@ -491,6 +504,13 @@ declare module '@tanstack/react-router' {
       path: '/sitemap.xml'
       fullPath: '/sitemap.xml'
       preLoaderRoute: typeof SitemapDotxmlRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/version': {
+      id: '/version'
+      path: '/version'
+      fullPath: '/version'
+      preLoaderRoute: typeof VersionRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/watch': {
@@ -628,6 +648,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapPagesDotxmlRoute: SitemapPagesDotxmlRoute,
   SitemapSeriesDotxmlRoute: SitemapSeriesDotxmlRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
+  VersionRoute: VersionRoute,
   WatchRoute: WatchRoute,
   ApiChatRoute: ApiChatRoute,
   ApiPresenceRoute: ApiPresenceRoute,
