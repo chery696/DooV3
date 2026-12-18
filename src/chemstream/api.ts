@@ -94,8 +94,38 @@ import {
   type AdminFeaturedPayload,
   type FeaturedSearchResult,
 } from "@/lib/featured/featured.server";
+import { sortNewestTitles } from "@/lib/seo/catalog-lists";
+import { listPublishedTitles } from "@/lib/seo/queries.server";
+import type { SeoTitle } from "@/lib/seo/model";
+import {
+  GenreError,
+  genreCreateSchema,
+  genreDeleteSchema,
+  genreMergeSchema,
+  genreMoveSchema,
+  genreToggleSchema,
+  genreUpdateSchema,
+  paginate,
+  titleGenresSchema,
+  type GenreSummary,
+} from "@/lib/genres/genre-core";
+import {
+  createGenre,
+  deleteGenre,
+  genreIdsForTitle,
+  getGenreBySlug,
+  getPublicGenres,
+  invalidateGenreCache,
+  listGenreSummaries,
+  mergeGenres,
+  moveGenre,
+  setTitleGenres,
+  toggleGenre,
+  updateGenre,
+} from "@/lib/genres/genre-store.server";
 
 export type { AdminFeaturedPayload, FeaturedSearchResult };
+export type { GenreSummary };
 
 export type Mine = {
   name: string;
@@ -3375,4 +3405,231 @@ export const adminCancelOgBackfill = createServerFn({ method: "POST" })
       detail: `${state.done}/${state.total}`,
     });
     return { ...state, last: await lastBackfill() };
+  });
+
+// ── Genres ──────────────────────────────────────────────────────────────────
+
+export type GenrePagePayload = {
+  genre: GenreSummary;
+  titles: SeoTitle[];
+  page: number;
+  pages: number;
+  total: number;
+  siblings: GenreSummary[];
+};
+
+/** Public nav/home list: active genres in admin order, 30 s memory cache. */
+export const getGenres = createServerFn({ method: "GET" }).handler(
+  async (): Promise<GenreSummary[]> => {
+    enforceRequestMemoryRateLimit("api-genres", 300, 60);
+    return readOrFallback<GenreSummary[]>("getGenres", [], async () => {
+      const sql = await getSql();
+      return getPublicGenres(sql);
+    });
+  },
+);
+
+/**
+ * Public genre page: one page of published titles plus the sibling links.
+ * Titles come from the cached SEO catalog filtered by the `title_genres`
+ * mapping, so a title listed in two genres shows up on both pages.
+ */
+export const getGenrePage = createServerFn({ method: "GET" })
+  .validator((input: unknown) =>
+    z
+      .object({ slug: z.string().min(1).max(120), page: z.number().int().min(1).max(500).optional() })
+      .parse(input),
+  )
+  .handler(async ({ data }): Promise<GenrePagePayload | null> => {
+    enforceRequestMemoryRateLimit("api-genre-page", 300, 60);
+    return readOrFallback<GenrePagePayload | null>("getGenrePage", null, async () => {
+      const sql = await getSql();
+      const genre = await getGenreBySlug(sql, data.slug);
+      if (!genre || !genre.is_active) return null;
+      const members = new Set(
+        (
+          await sql<{ title_id: number }>`
+            select title_id from title_genres where genre_id = ${genre.id}
+          `
+        ).map((row) => Number(row.title_id)),
+      );
+      const all = sortNewestTitles((await listPublishedTitles()).filter((title) => members.has(title.id)));
+      const paged = paginate(all, data.page ?? 1);
+      const summaries = await getPublicGenres(sql);
+      const summary = summaries.find((row) => Number(row.id) === Number(genre.id));
+      return {
+        genre: summary ?? { ...genre, count: all.length },
+        titles: paged.items,
+        page: paged.page,
+        pages: paged.pages,
+        total: all.length,
+        siblings: summaries.filter((row) => Number(row.id) !== Number(genre.id)),
+      };
+    });
+  });
+
+async function runGenreWrite<T>(userId: string, limitKey: string, task: (sql: Sql) => Promise<T>): Promise<T> {
+  const sql = await getSql();
+  await requireAdmin(sql, userId);
+  await enforceRateLimit(sql, `admin-genre-${limitKey}:${userId}`, 60, 60);
+  try {
+    return await task(sql);
+  } catch (err) {
+    if (err instanceof GenreError) throw new Error(err.message);
+    throw err;
+  } finally {
+    invalidateGenreCache();
+    invalidateSeoCache();
+  }
+}
+
+export const adminGenreList = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }): Promise<GenreSummary[]> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-genre-list:${context.userId}`, 120, 60);
+    return listGenreSummaries(sql);
+  });
+
+export const adminGenreCreate = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreCreateSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "create", async (sql) => {
+      const genre = await createGenre(sql, data.name, data.seoTitle ?? "", data.seoDescription ?? "");
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.create",
+        target: String(genre.id),
+        detail: genre.name,
+      });
+      return genre;
+    });
+  });
+
+export const adminGenreUpdate = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreUpdateSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "update", async (sql) => {
+      const genre = await updateGenre(sql, data.id, {
+        name: data.name,
+        seoTitle: data.seoTitle,
+        seoDescription: data.seoDescription,
+      });
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.update",
+        target: String(genre.id),
+        detail: [data.name ? `name=${genre.name}` : "", data.seoTitle !== undefined ? "seo-title" : ""]
+          .filter(Boolean)
+          .join(" "),
+      });
+      return genre;
+    });
+  });
+
+export const adminGenreMove = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreMoveSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "move", async (sql) => {
+      await moveGenre(sql, data.id, data.direction);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.move",
+        target: String(data.id),
+        detail: data.direction,
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminGenreToggle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreToggleSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "toggle", async (sql) => {
+      await toggleGenre(sql, data.id, data.isActive);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.toggle",
+        target: String(data.id),
+        detail: data.isActive ? "active" : "hidden",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminGenreDelete = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreDeleteSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "delete", async (sql) => {
+      await deleteGenre(sql, data.id);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.delete",
+        target: String(data.id),
+        detail: "detached from titles",
+      });
+      return { ok: true };
+    });
+  });
+
+export const adminGenreMerge = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => genreMergeSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "merge", async (sql) => {
+      const result = await mergeGenres(sql, data.sourceId, data.targetId);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.merge",
+        target: String(data.sourceId),
+        detail: `into ${data.targetId} · ${result.moved} links`,
+      });
+      return result;
+    });
+  });
+
+export const adminTitleGenres = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => z.object({ titleId: z.number().int().positive() }).parse(input))
+  .handler(async ({ context, data }): Promise<number[]> => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await enforceRateLimit(sql, `admin-title-genres:${context.userId}`, 240, 60);
+    return genreIdsForTitle(sql, data.titleId);
+  });
+
+export const adminSetTitleGenres = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: unknown) => titleGenresSchema.parse(input))
+  .handler(async ({ context, data }) => {
+    return runGenreWrite(context.userId, "title-genres", async (sql) => {
+      await setTitleGenres(sql, data.titleId, data.genreIds);
+      const me = await ensureProfile(sql, context.userId);
+      await writeAudit(sql, {
+        actorId: context.userId,
+        actorLabel: me.email,
+        action: "genre.title-set",
+        target: String(data.titleId),
+        detail: data.genreIds.join(","),
+      });
+      return { ok: true };
+    });
   });

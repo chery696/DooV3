@@ -110,6 +110,38 @@ export function breadcrumbJsonLd(items: Crumb[]): JsonLd {
   };
 }
 
+/**
+ * Listing page for a genre/collection: a CollectionPage whose mainEntity is an
+ * ItemList of the titles actually on the page, in display order.
+ */
+export function collectionPageJsonLd(input: {
+  siteUrl: string;
+  name: string;
+  description?: string;
+  url: string;
+  titles: SeoTitle[];
+}): JsonLd {
+  const items = input.titles.slice(0, 50);
+  return compact({
+    "@context": "https://schema.org",
+    "@type": "CollectionPage",
+    name: input.name,
+    description: input.description,
+    url: input.url,
+    isPartOf: { "@type": "WebSite", url: `${input.siteUrl}/` },
+    mainEntity: {
+      "@type": "ItemList",
+      numberOfItems: items.length,
+      itemListElement: items.map((title, index) => ({
+        "@type": "ListItem",
+        position: index + 1,
+        url: `${input.siteUrl}${titlePath(title.kind, title.slug)}`,
+        name: title.title,
+      })),
+    },
+  });
+}
+
 export function posterUrl(ctx: Ctx, title: SeoTitle): string {
   const card = ogImageHref({
     siteUrl: ctx.siteUrl,

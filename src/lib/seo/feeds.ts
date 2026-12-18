@@ -1,4 +1,5 @@
 import { escapeXml } from "./text.ts";
+import { GENRE_PAGE_SIZE, genrePath } from "../genres/genre-core.ts";
 import type { SeoTitle } from "./model.ts";
 import { episodePath, titlePath } from "./paths.ts";
 import { parseDurationMinutes } from "./jsonld.ts";
@@ -235,13 +236,27 @@ export function buildCategorySitemapUrls(
   }));
 }
 
-export function buildPagesSitemapUrls(siteUrl: string, totalTitles: number, pageSize = HOME_PAGE_SIZE): SitemapUrl[] {
+export function buildPagesSitemapUrls(
+  siteUrl: string,
+  totalTitles: number,
+  pageSize = HOME_PAGE_SIZE,
+  genres: { slug: string; count: number }[] = [],
+): SitemapUrl[] {
   const totalPages = Math.max(1, Math.ceil(totalTitles / pageSize));
   const urls: SitemapUrl[] = [
     { loc: absolute(siteUrl, "/"), changefreq: "daily", priority: "1.0" },
   ];
   for (let page = 2; page <= totalPages; page += 1) {
     urls.push({ loc: absolute(siteUrl, `/page/${page}`), changefreq: "daily", priority: "0.7" });
+  }
+  urls.push({ loc: absolute(siteUrl, "/genres"), changefreq: "weekly", priority: "0.6" });
+  for (const genre of genres) {
+    const base = genrePath(genre.slug);
+    urls.push({ loc: absolute(siteUrl, base), changefreq: "weekly", priority: "0.6" });
+    const genrePages = Math.ceil(genre.count / GENRE_PAGE_SIZE);
+    for (let page = 2; page <= genrePages; page += 1) {
+      urls.push({ loc: absolute(siteUrl, `${base}?page=${page}`), changefreq: "weekly", priority: "0.4" });
+    }
   }
   urls.push({ loc: absolute(siteUrl, "/privacy"), changefreq: "monthly", priority: "0.3" });
   return urls;

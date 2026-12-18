@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import {
@@ -859,9 +860,14 @@ function Library({
         />
         <Select label="เลือกจากปี" value={draft.year} options={years} onChange={(year) => setDraft({ ...draft, year })} />
       </div>
-      <button type="button" className="h-11 w-fit rounded-xl bg-accent px-5 font-semibold text-on-accent" onClick={onApply}>
-        ค้นหาแบบเลือกเอง
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="h-11 w-fit rounded-xl bg-accent px-5 font-semibold text-on-accent" onClick={onApply}>
+          ค้นหาแบบเลือกเอง
+        </button>
+        <Link to="/genres" className="text-sm text-muted underline-offset-4 hover:text-gold hover:underline">
+          ดูหมวดหมู่ทั้งหมด ›
+        </Link>
+      </div>
 
       <div className="flex items-end justify-between gap-3">
         <h2 className="text-lg font-bold">{title}</h2>
