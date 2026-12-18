@@ -1,4 +1,5 @@
 import { pendingMigrations } from "../../scripts/migration-plan.mjs";
+import { canAutoResetDataDir } from "./db-reset-policy";
 
 /** Which database backend is active. */
 export type DbSource = "neon" | "pglite";
@@ -228,9 +229,14 @@ function createNeonSql(): Promise<Sql> {
  * `PGLITE_DATA_DIR` overrides the location. Deployments have no writable disk
  * and always run on `DATABASE_URL` (see `createSql`), so this is local only.
  */
+function explicitPgliteDataDir(): string | undefined {
+  if (typeof process === "undefined") return undefined;
+  return process.env.PGLITE_DATA_DIR?.trim() || undefined;
+}
+
 function pgliteDataDir(): string | undefined {
   if (typeof process === "undefined") return undefined;
-  const explicit = process.env.PGLITE_DATA_DIR?.trim();
+  const explicit = explicitPgliteDataDir();
   if (explicit) return explicit;
   // Build output has no disk to write to; keep the build on the memory default.
   if (process.env.VERCEL === "1") return undefined;
@@ -243,26 +249,45 @@ async function createPgliteSql(): Promise<Sql> {
   // survives source edits and dev-server restarts.
   globalRef.__pgliteInstance__ ??= (async () => {
     const { PGlite } = await import("@electric-sql/pglite");
+    const { mkdir, rename } = await import("node:fs/promises");
     const dataDir = pgliteDataDir();
-    if (dataDir) {
-      // PGlite needs the folder to exist before it opens its files.
-      const { mkdir } = await import("node:fs/promises");
-      await mkdir(dataDir, { recursive: true });
-      console.log(`[db] PGLite data dir: ${dataDir}`);
+    const open = async () => {
+      if (dataDir) {
+        // PGlite needs the folder to exist before it opens its files.
+        await mkdir(dataDir, { recursive: true });
+        console.log(`[db] PGLite data dir: ${dataDir}`);
+      }
+      const instance = new PGlite({
+        dataDir,
+        parsers: {
+          [OID_INT8]: Number,
+          [OID_DATE]: identity,
+          [OID_INTERVAL]: identity,
+        },
+      });
+      await instance.waitReady;
+      await instance.exec(
+        "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
+      );
+      return instance;
+    };
+    try {
+      return await open();
+    } catch (err) {
+      if (!dataDir || !canAutoResetDataDir(Boolean(explicitPgliteDataDir()), process.env.VERCEL === "1")) {
+        throw err;
+      }
+      // A half-written dev database (two processes on one folder, a killed
+      // server) makes PGlite abort on every open and leaves the site blank.
+      // Move it aside so it can be inspected, then start clean.
+      const aside = `${dataDir}.corrupt-${Date.now()}`;
+      await rename(dataDir, aside).catch(() => undefined);
+      console.warn(
+        `[db] PGLite data dir could not be opened — moved it to ${aside} and created a fresh database:`,
+        (err as { message?: string })?.message || err,
+      );
+      return await open();
     }
-    const pg = new PGlite({
-      dataDir,
-      parsers: {
-        [OID_INT8]: Number,
-        [OID_DATE]: identity,
-        [OID_INTERVAL]: identity,
-      },
-    });
-    await pg.waitReady;
-    await pg.exec(
-      "create table if not exists _migrations (name text primary key, applied_at timestamptz not null default now())",
-    );
-    return pg;
   })().catch((err) => {
     globalRef.__pgliteInstance__ = undefined;
     throw err;

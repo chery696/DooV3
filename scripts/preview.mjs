@@ -301,6 +301,12 @@ async function restart() {
     cwd: ROOT,
     detached: true,
     stdio: ["ignore", log, log],
+    // PGLite is single-writer: sharing `.data/pglite` with the dev server
+    // corrupts both, so the built output gets its own throwaway folder.
+    env: {
+      ...process.env,
+      PGLITE_DATA_DIR: process.env.PREVIEW_PGLITE_DATA_DIR || join(ROOT, ".data/pglite-preview"),
+    },
   });
   child.unref();
   writeFileSync(PID_FILE, `${child.pid}\n`);
