@@ -168,6 +168,39 @@ describe("OG job pipeline", () => {
     assert.match(status?.error ?? "", /30 วินาที/);
   });
 
+  it("reports a job abandoned by a restart instead of polling forever", async () => {
+    const id = await seed(sql, "seoul", "/posters/seoul.jpg");
+    const queue = makeQueue({ timeoutMs: 20 });
+    await sql`
+      update titles set og_status = 'running', og_updated_at = now() - interval '10 minutes'
+      where id = ${id}
+    `;
+    const status = await queue.status(id);
+    assert.equal(status?.status, "error");
+    assert.match(status?.error ?? "", /รีสตาร์ท/);
+    assert.equal((await readCardStatus(sql, id))?.status, "error");
+  });
+
+  it("leaves a job that is still in flight alone", async () => {
+    const id = await seed(sql, "seoul", "/posters/seoul.jpg");
+    let release: (buffer: Buffer) => void = () => {};
+    const queue = makeQueue({
+      render: () => new Promise<Buffer>((resolve) => { release = resolve; }),
+      timeoutMs: 5_000,
+    });
+    await queue.enqueue(id);
+    const status = await queue.status(id);
+    assert.ok(status?.status === "queued" || status?.status === "running", `unexpected ${status?.status}`);
+    release(await renderOgImage({
+      poster: await readPosterSource("/posters/seoul.jpg"),
+      title: "x",
+      originalTitle: "",
+      year: 2024,
+      siteName: "ChemStream+",
+    }));
+    await queue.idle();
+  });
+
   it("builds only the titles that are still missing a card", async () => {
     const done = await seed(sql, "done", "/posters/seoul.jpg");
     const missing = await seed(sql, "missing", "/posters/wuxia.jpg");

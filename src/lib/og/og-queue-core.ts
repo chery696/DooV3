@@ -197,9 +197,22 @@ export function createOgQueue(deps: OgQueueDeps) {
       void drain();
     },
 
+    /**
+     * A job only lives in this process's memory, so a "queued"/"running" row
+     * that nobody here owns is a leftover from a restart — reporting it as
+     * finished keeps the admin panel from polling a job that will never end.
+     */
     async status(id: number): Promise<CardStatusRow | null> {
       const sql = await deps.getSql();
-      return readCardStatus(sql, id);
+      const row = await readCardStatus(sql, id);
+      if (!row) return null;
+      const owned = inFlight.has(id) || pending.includes(id);
+      if (owned || (row.status !== "queued" && row.status !== "running")) return row;
+      const age = row.updatedAt ? Date.now() - Date.parse(row.updatedAt) : Number.POSITIVE_INFINITY;
+      if (age <= timeoutMs * 2) return row;
+      const error = "งานถูกขัดจังหวะ (เซิร์ฟเวอร์รีสตาร์ท) — กดสร้างใหม่ได้";
+      await markCardStatus(sql, id, "error", error);
+      return { ...row, status: "error", error, updatedAt: new Date().toISOString() };
     },
 
     /**
