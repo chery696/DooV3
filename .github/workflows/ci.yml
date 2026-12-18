@@ -11,7 +11,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v4
+      # This repository uses the SHA-256 object format. actions/checkout always
+      # initialises a SHA-1 working copy and dies with "couldn't find remote ref"
+      # (or "mismatched algorithms"), so the clone is done by hand here.
+      - name: Checkout
+        env:
+          TOKEN: ${{ github.token }}
+        run: |
+          set -eu
+          git init --quiet --object-format=sha256 .
+          git remote add origin "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          git fetch --quiet --no-tags --depth=1 origin "+${GITHUB_REF}:refs/remotes/origin/ci"
+          git checkout --quiet --force refs/remotes/origin/ci
+          git rev-parse --short HEAD
       - uses: actions/setup-node@v4
         with:
           node-version: 22
