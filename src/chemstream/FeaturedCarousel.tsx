@@ -74,7 +74,7 @@ export function FeaturedCarousel({ items }: { items: FeaturedCard[] }) {
               className="group w-[94%] shrink-0 snap-start overflow-hidden rounded-2xl border border-line bg-panel transition-colors hover:border-accent/60 sm:w-[88%]"
               aria-label={`ดู ${item.title}`}
             >
-              <div className="grid md:grid-cols-[13rem_1fr]">
+              <div className="grid grid-cols-[7rem_1fr] md:grid-cols-[13rem_1fr]">
                 <div className="aspect-[2/3] w-full overflow-hidden bg-panel-2 md:aspect-auto md:h-full md:min-h-[19rem]">
                   {item.poster ? (
                     <img
@@ -93,7 +93,7 @@ export function FeaturedCarousel({ items }: { items: FeaturedCard[] }) {
                     </div>
                   )}
                 </div>
-                <div className="flex min-w-0 flex-col justify-center gap-3 p-5 md:p-7">
+                <div className="flex min-w-0 flex-col justify-center gap-2 p-3 md:gap-3 md:p-7">
                   <div className="flex flex-wrap gap-2">
                     <VipBadge vip={item.vip} />
                     {item.audio.map((audio) => (
@@ -105,13 +105,13 @@ export function FeaturedCarousel({ items }: { items: FeaturedCard[] }) {
                       <span className="rounded-full border border-accent/50 px-2.5 py-1 text-xs text-accent-2">แนะนำพิเศษ</span>
                     ) : null}
                   </div>
-                  <h2 className="line-clamp-2 text-2xl font-extrabold leading-tight md:text-4xl">{item.title}</h2>
-                  <p className="line-clamp-3 max-w-xl text-sm leading-relaxed text-muted">
+                  <h2 className="line-clamp-2 text-lg font-extrabold leading-tight md:text-4xl">{item.title}</h2>
+                  <p className="line-clamp-3 max-w-xl text-xs leading-relaxed text-muted md:text-sm">
                     {item.year} · {item.score.toFixed(1)}
                     {item.description ? ` · ${item.description}` : ""}
                   </p>
                   <div>
-                    <span className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-5 font-semibold text-on-accent">
+                    <span className="inline-flex h-10 items-center gap-2 rounded-xl bg-accent px-3 font-semibold text-on-accent md:h-11 md:px-5">
                       <Play className="size-4 fill-current" /> เล่นตอนที่ 1
                     </span>
                   </div>

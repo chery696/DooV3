@@ -44,25 +44,51 @@
   (โปรดักชันยังใช้ tmp เพราะดิสก์อ่านได้อย่างเดียว) และยังอ่านไฟล์เก่าใน tmp ได้ ไม่มีรูปแตก
 - `.env.example` ครบขึ้น: `PGLITE_DATA_DIR`, `UPLOAD_LOCAL_DIR`, `HDD_UPLOAD_DIR`, `SMB_PORT`, `SMB_TIMEOUT_MS`, `SMB_MAX_CONCURRENT_READS`, `SMB_CONFIG_SECRET` และแก้คำอธิบาย OG ให้ตรงกับที่เก็บจริง
 
+### ระยะ 6 — หมวดหมู่ (Genres) จัดการได้จากแอดมิน
+- ตาราง `genres` (slug, `sort_order`, `is_active`, `seo_title`, `seo_description`) + `title_genres` (many-to-many) — migration `0016`
+  seed จากคอลัมน์ `titles.genre` เดิม เรื่องเดียวอยู่ได้หลายหมวด
+- `titles.genre` ยังอยู่เป็นป้ายหลักเดิม (ไม่ทำการ์ด/ตัวกรองเดิมพัง); `title_genres` เป็นตัวจริงที่หน้าเว็บใหม่ใช้
+- หน้าเว็บ: `/genres` (สารบัญหมวด + จำนวนเรื่อง) และ `/genre/<slug>` (แบ่งหน้า 24 เรื่อง/หน้า, JSON-LD `CollectionPage` + breadcrumb,
+  cache 10 นาที, canonical + meta ครบ) — ใส่ URL หมวดทั้งหมดใน `sitemap-pages.xml`
+- แอดมิน แท็บ "หมวดหมู่": เพิ่ม / เปลี่ยนชื่อ (slug ตามอัตโนมัติ) / ▲▼ เรียงลำดับ / ซ่อน-แสดง / รวมหมวด / ลบ / SEO copy
+  และตัวเลือกหลายหมวดในฟอร์มแก้ไขเรื่อง (`title.setGenres`)
+- ความปลอดภัย: ทุก endpoint ใช้ `requireAdmin` ฝั่งเซิร์ฟเวอร์ + rate limit + audit log (`genre.*`), reorder/merge อยู่ใน transaction,
+  ชื่อ/คำอธิบายเป็น free text ที่ React escape ตอน render (ทดสอบ `<script>` แล้วไม่รัน)
+- เทสต์: `genre-core.test.ts` (slug/validate/paginate/copy), `genre-db.test.ts` (PGlite: เพิ่ม/ซ้ำ/ไม่มีจริง/เกินเพดาน/reorder/merge/ลบ),
+  และเคส sitemap + JSON-LD ใน `seo.test.ts` — รวมทั้งชุด **373 เทสต์**
+
+### ระยะ 7 — กวาด QA หน้าใหม่ทุกขนาดจอ
+- ตรวจ 1440 / 390 / 360 / 320 px: `/`, `/genres`, `/genre/<slug>`, หน้าเรื่อง, ค้นหา, `/privacy`, หน้า 404
+- แก้: แผง "หมวดหมู่" ในแอดมินล้นแนวนอน 632px บนมือถือ (ข้อความตัวอย่าง URL เป็น percent-encoded ตัดบรรทัดไม่ได้)
+  → แสดง slug แบบอ่านออก (`/genre/ซีรี่ย์เกาหลี`) + `break-words`; overflow = 0 ทุกความกว้าง
+- แก้: `/genre/<slug>?page=abc` เดิมคืน **500** (ค่า page หลุดเข้า server function เป็น string แล้ว Zod ปฏิเสธ)
+  → `genrePageParamSchema` แปลงค่าเพี้ยน/ติดลบ/เกินช่วงเป็นหน้า 1, ครอบด้วยเทสต์ 2 เคส
+- แก้: ฐานข้อมูล dev (PGlite) เสียหายแล้วเว็บขาว — ต้นเหตุคือ dev server กับ preview server เปิดโฟลเดอร์ `.data/pglite`
+  เดียวกัน (PGlite เขียนได้ทีละโปรเซส) → preview ใช้โฟลเดอร์ของตัวเอง (`.data/pglite-preview`)
+  และถ้าโฟลเดอร์ dev เปิดไม่ได้ ระบบย้ายไป `.data/pglite.corrupt-<ts>` แล้วสร้างใหม่ให้อัตโนมัติ
+  (เฉพาะโฟลเดอร์ dev เท่านั้น — ถ้าตั้ง `PGLITE_DATA_DIR` เองหรือรันบน deployment จะไม่ลบอะไรเลย และแจ้ง error ตรง ๆ)
+- ตรวจแล้วไม่ใช่บั๊ก: `/page/2` → 404 (มีจริงหน้าเดียว) และหน้าดูเรื่องที่ยังไม่มีไฟล์วิดีโอ → แสดงโปสเตอร์เป็นฉากหลังตามที่ออกแบบ
+  (`/?page=abc`, `/search?page=abc`, `/genres?page=abc`, `/category/...?page=abc` คืน 200 อยู่แล้ว)
+
 ---
 
 ## สถานะ push / CI
 
-**เขียวทุก commit** — run ล่าสุด: https://github.com/chery696/DooV3/actions/runs/50311839436
-PR รอเจ้าของ merge: https://github.com/chery696/DooV3/pull/1 (branch `feature/ci-featured-carousel-og` → `main`)
-job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → Lint → Unit tests (**344 เทสต์**) → Build
+**เขียวทุก commit** — branch งานรอบนี้: `feature/ui-fixes-round3` (ต่อจาก `main` `da6893b`)
 
-ระหว่างทาง CI แดง 3 ครั้ง และแก้ที่ต้นเหตุจริง (ไม่ปิด test/ไม่ข้าม step):
+| commit | เนื้อหา | CI |
+| --- | --- | --- |
+| `eff95d1` | แก้ layout มือถือ / hero / ลิงก์แชร์ตอน dev | ✅ run 50405686942 |
+| `c632bb4` | ระบบหมวดหมู่ (Genres) + หน้า SEO | ✅ run 50409145789 |
+| `6fa35bf` | แก้แผงหมวดหมู่ล้นจอมือถือ | ✅ run 50410363378 |
+| `ea1dbd5` | ค่า `?page=` เพี้ยนบนหน้า genre ไม่ทำให้ 500 + อัปเดต ROADMAP | ✅ run 50411195383 |
 
-1. **`fatal: couldn't find remote ref <sha>` ทุก run** — repo นี้ใช้ object format **SHA-256**
-   แต่ `actions/checkout` สร้าง working copy เป็น SHA-1 จึงดึงจาก remote ไม่ได้เลย (ทดสอบยืนยัน:
-   `fatal: mismatched algorithms: client sha1; server sha256`)
-   → เปลี่ยนขั้น checkout เป็นการ clone เองด้วย `git init --object-format=sha256` + `git fetch` ตาม `GITHUB_REF`
-2. **`npm ci` → EUSAGE: Missing lru-cache@11.6.0 from lock file`** — lock ถูกเขียนด้วย npm 12
-   ซึ่ง CI (Node 22 → npm 10) ไม่รับ
-   → regen lock ด้วย `npx npm@10 install --package-lock-only` (ตรวจแล้วทั้ง npm 10 และ 12 ผ่าน)
-   **กติกาต่อไป: ถ้าจะอัปเดต lock ให้ใช้ npm 10** (`npx npm@10 install ...`) เพื่อไม่ให้ CI แดงซ้ำ
-3. run ก่อนหน้า (บน `main`, 50276218487) แดงเพราะเหตุผลเดียวกับข้อ 1 (checkout) ไม่ใช่โค้ดพัง
+job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → Lint → Unit tests (**373 เทสต์**) → Build
+
+**PR ยังเปิดไม่ได้จากฝั่งผม** — token ของ integration ไม่มีสิทธิ์สร้าง PR
+(`403 Resource not accessible by integration`) โค้ดขึ้น GitHub แล้ว เปิด PR เองได้ที่
+https://github.com/chery696/DooV3/compare/main...feature/ui-fixes-round3?expand=1
+(PR #1 เดิมเป็นของรอบก่อนบน branch `feature/ci-featured-carousel-og`)
 
 ---
 
@@ -82,6 +108,12 @@ job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → 
      (Vercel ใช้ตัวหนึ่ง เครื่องตัวเองใช้อีกตัว) ไม่งั้น deploy บน Vercel พัง
    - ทางที่ต้องทำ: script `build:self` ที่ตั้ง `NITRO_PRESET=node-server` แล้วรัน `node .output/server/index.mjs` ใต้ PM2
    - เกณฑ์ตัดสินใจ: ทำเมื่อ `npm run preview` (Vite preview server) เริ่มเป็นคอขวดหรือมีปัญหาความเข้ากันได้
+
+3. **เก็บ lint warning 10 ข้อที่เหลือ** (`AdminDesk.tsx`, `AdminEpisodes.tsx`, `ChemApp.tsx`, `og-*.test.ts`):
+   ส่วนใหญ่เป็น `exhaustive-deps` และตัวแปรไม่ใช้ — เป็น warning ไม่บล็อก CI, ความเสี่ยงต่ำ แต่ควรเก็บให้จบ
+4. **โชว์หมวดหมู่ (จาก `title_genres`) เป็นลิงก์ในหน้าดูเรื่อง** — หน้าดูเรื่องยังขึ้น "แนว" จาก `titles.genre` เดิม
+   ทางที่ต้องทำ: เรียก `getTitleGenres` ในหน้า `/movie|series/...` แล้ว render เป็น `<Link to="/genre/...">`
+   ความเสี่ยง: เพิ่ม query ในหน้าที่ traffic สูงสุด ต้องดูเวลาโหลดก่อน-หลัง (ยังไม่ทำเพราะต้องวัดผลก่อน)
 
 **ปิดแล้ว (ไม่ทำ)** — การ์ด OG แยกรายตอน: เจ้าของตัดสินแล้วว่าใช้การ์ดระดับเรื่องพอ
 ทุกตอนของเรื่องเดียวกันแชร์การ์ดใบเดียวกัน (ประหยัดดิสก์/เวลา และโซเชียลแชร์ลิงก์ตอนก็ใช้การ์ดเรื่องอยู่แล้ว)
@@ -544,7 +576,17 @@ curl -s http://127.0.0.1:8081/health && curl -sI https://โดเมนจร�
 3. **ย้ายการ์ด OG ไป CDN/S3 → ใช่ แต่ต้องเป็น S3-compatible ที่ self-host เอง (Garage/MinIO บน VPS ตัวเอง)**
    — ห้าม AWS S3 หรือคลาวด์ภายนอก; โครงในโค้ดเสร็จแล้ว เปิดใช้เมื่อตั้ง `OG_S3_*` (C.0)
 
-## ยังไม่มีคำถามค้าง
+## รอเจ้าของตอบ (รอบนี้)
+
+1. **ให้สิทธิ์ token สร้าง PR ได้ไหม?** (ใช่/ไม่) — ตอนนี้ push ได้แต่สร้าง PR ไม่ได้ (403)
+   แนะนำ: ถ้าไม่สะดวกให้สิทธิ์ เปิด PR เองจากลิงก์ compare ด้านบน (ใช้เวลา 10 วินาที)
+2. **ฐานข้อมูล dev (PGlite) ถูกสร้างใหม่ รอบนี้ — รับทราบไหม?** (ใช่/ไม่)
+   สาเหตุ: ปิดโปรเซส dev server กลางคันระหว่างรีสตาร์ต ทำให้โฟลเดอร์ `.data/pglite` เปิดไม่ได้ (Aborted)
+   ผลกระทบ: ข้อมูลตัวอย่าง/บัญชีในเครื่อง dev ถูก seed ใหม่ (แอดมินเดิมกลับมาอัตโนมัติ), **DB production ไม่ถูกแตะ**
+   และ TOTP ของ dev ต้องสแกน QR ใหม่ถ้าจะใช้ 2FA ในเครื่อง dev
+   แนะนำ: รับทราบ ไม่ต้องทำอะไร (ของจริงอยู่บน production)
+
+## ยังไม่มีคำถามค้างอื่น
 
 งานที่เหลือทั้งหมดเป็น **ประเภท C** (ติดตั้ง/ตั้งค่าบนเครื่องจริง) ตามคู่มือ C.0–C.9 —
-ไม่มีการตัดสินใจใดที่ต้องรอเจ้าของก่อนเริ่มทำ
+ไม่มีการตัดสินใจใดที่ต้องรอเจ้าของก่อนเริ่มทำ นอกเหนือจาก 2 ข้อข้างบน

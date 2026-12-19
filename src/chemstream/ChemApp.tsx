@@ -1,3 +1,4 @@
+import { Link } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import {
@@ -559,7 +560,10 @@ export function ChemApp({
             }}
           />
         </aside>
-        <main>
+        {/* min-w-0: the grid column must be allowed to shrink below the carousel
+            track's intrinsic width, otherwise every child lays out wider than the
+            phone viewport and the dots/filters get clipped off-screen. */}
+        <main className="min-w-0">
           {view.name === "home" || view.name === "browse" ? (
             <Library
               featured={view.name === "home" && !query && filtersClean}
@@ -841,6 +845,7 @@ function Library({
 }) {
   return (
     <div className="flex flex-col gap-4">
+      <h1 className="sr-only">ดูหนัง ซีรีส์ พากย์ไทย/ซับไทย HD ฟรี</h1>
       {featured ? <FeaturedCarousel items={featuredItems} /> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -855,9 +860,14 @@ function Library({
         />
         <Select label="เลือกจากปี" value={draft.year} options={years} onChange={(year) => setDraft({ ...draft, year })} />
       </div>
-      <button type="button" className="h-11 w-fit rounded-xl bg-accent px-5 font-semibold text-on-accent" onClick={onApply}>
-        ค้นหาแบบเลือกเอง
-      </button>
+      <div className="flex flex-wrap items-center gap-3">
+        <button type="button" className="h-11 w-fit rounded-xl bg-accent px-5 font-semibold text-on-accent" onClick={onApply}>
+          ค้นหาแบบเลือกเอง
+        </button>
+        <Link to="/genres" className="text-sm text-muted underline-offset-4 hover:text-gold hover:underline">
+          ดูหมวดหมู่ทั้งหมด ›
+        </Link>
+      </div>
 
       <div className="flex items-end justify-between gap-3">
         <h2 className="text-lg font-bold">{title}</h2>

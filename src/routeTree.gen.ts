@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as GenresRouteImport } from './routes/genres'
 import { Route as HealthRouteImport } from './routes/health'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as PrivacyRouteImport } from './routes/privacy'
@@ -26,6 +27,7 @@ import { Route as WatchRouteImport } from './routes/watch'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiPresenceRouteImport } from './routes/api/presence'
 import { Route as CategorySlugRouteImport } from './routes/category.$slug'
+import { Route as GenreSlugRouteImport } from './routes/genre.$slug'
 import { Route as MovieIndexRouteImport } from './routes/movie.index'
 import { Route as MovieSlugRouteImport } from './routes/movie.$slug'
 import { Route as OgFileRouteImport } from './routes/og.$file'
@@ -43,6 +45,11 @@ import { Route as SeriesSlugSplatRouteImport } from './routes/series.$slug.$'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const GenresRoute = GenresRouteImport.update({
+  id: '/genres',
+  path: '/genres',
   getParentRoute: () => rootRouteImport,
 } as any)
 const HealthRoute = HealthRouteImport.update({
@@ -125,6 +132,11 @@ const CategorySlugRoute = CategorySlugRouteImport.update({
   path: '/category/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const GenreSlugRoute = GenreSlugRouteImport.update({
+  id: '/genre/$slug',
+  path: '/genre/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const MovieIndexRoute = MovieIndexRouteImport.update({
   id: '/movie/',
   path: '/movie/',
@@ -193,6 +205,7 @@ const SeriesSlugSplatRoute = SeriesSlugSplatRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/genres': typeof GenresRoute
   '/health': typeof HealthRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
@@ -209,6 +222,7 @@ export interface FileRoutesByFullPath {
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
+  '/genre/$slug': typeof GenreSlugRoute
   '/movie/$slug': typeof MovieSlugRoute
   '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
@@ -225,6 +239,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/genres': typeof GenresRoute
   '/health': typeof HealthRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
@@ -241,6 +256,7 @@ export interface FileRoutesByTo {
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
+  '/genre/$slug': typeof GenreSlugRoute
   '/movie/$slug': typeof MovieSlugRoute
   '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
@@ -258,6 +274,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/genres': typeof GenresRoute
   '/health': typeof HealthRoute
   '/login': typeof LoginRoute
   '/privacy': typeof PrivacyRoute
@@ -274,6 +291,7 @@ export interface FileRoutesById {
   '/api/chat': typeof ApiChatRoute
   '/api/presence': typeof ApiPresenceRoute
   '/category/$slug': typeof CategorySlugRoute
+  '/genre/$slug': typeof GenreSlugRoute
   '/movie/$slug': typeof MovieSlugRoute
   '/og/$file': typeof OgFileRoute
   '/page/$page': typeof PagePageRoute
@@ -292,6 +310,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/genres'
     | '/health'
     | '/login'
     | '/privacy'
@@ -308,6 +327,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/presence'
     | '/category/$slug'
+    | '/genre/$slug'
     | '/movie/$slug'
     | '/og/$file'
     | '/page/$page'
@@ -324,6 +344,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/genres'
     | '/health'
     | '/login'
     | '/privacy'
@@ -340,6 +361,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/presence'
     | '/category/$slug'
+    | '/genre/$slug'
     | '/movie/$slug'
     | '/og/$file'
     | '/page/$page'
@@ -356,6 +378,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/genres'
     | '/health'
     | '/login'
     | '/privacy'
@@ -372,6 +395,7 @@ export interface FileRouteTypes {
     | '/api/chat'
     | '/api/presence'
     | '/category/$slug'
+    | '/genre/$slug'
     | '/movie/$slug'
     | '/og/$file'
     | '/page/$page'
@@ -389,6 +413,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  GenresRoute: typeof GenresRoute
   HealthRoute: typeof HealthRoute
   LoginRoute: typeof LoginRoute
   PrivacyRoute: typeof PrivacyRoute
@@ -405,6 +430,7 @@ export interface RootRouteChildren {
   ApiChatRoute: typeof ApiChatRoute
   ApiPresenceRoute: typeof ApiPresenceRoute
   CategorySlugRoute: typeof CategorySlugRoute
+  GenreSlugRoute: typeof GenreSlugRoute
   MovieSlugRoute: typeof MovieSlugRoute
   OgFileRoute: typeof OgFileRoute
   PagePageRoute: typeof PagePageRoute
@@ -427,6 +453,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/genres': {
+      id: '/genres'
+      path: '/genres'
+      fullPath: '/genres'
+      preLoaderRoute: typeof GenresRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/health': {
@@ -541,6 +574,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof CategorySlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/genre/$slug': {
+      id: '/genre/$slug'
+      path: '/genre/$slug'
+      fullPath: '/genre/$slug'
+      preLoaderRoute: typeof GenreSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/movie/': {
       id: '/movie/'
       path: '/movie'
@@ -637,6 +677,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  GenresRoute: GenresRoute,
   HealthRoute: HealthRoute,
   LoginRoute: LoginRoute,
   PrivacyRoute: PrivacyRoute,
@@ -653,6 +694,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiChatRoute: ApiChatRoute,
   ApiPresenceRoute: ApiPresenceRoute,
   CategorySlugRoute: CategorySlugRoute,
+  GenreSlugRoute: GenreSlugRoute,
   MovieSlugRoute: MovieSlugRoute,
   OgFileRoute: OgFileRoute,
   PagePageRoute: PagePageRoute,

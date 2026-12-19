@@ -33,6 +33,7 @@ import { AdminEpisodes } from "./AdminEpisodes";
 import { AdminChatPanel, AdminOnlinePanel, AdminVipCodesPanel } from "./AdminOps";
 import { DEFAULT_SITE_NAME } from "@/lib/seo/config";
 import { AdminFeatured } from "./AdminFeatured";
+import { AdminGenres, TitleGenrePicker } from "./AdminGenres";
 import { AdminOgBackfill, AdminOgCard } from "./AdminOgCard";
 import { AdminSmb } from "./AdminSmb";
 import { resolveSrc, sanitizeHddKey } from "@/lib/media/source";
@@ -42,7 +43,7 @@ const field =
   "w-full rounded-xl border border-line bg-panel-2 px-3 py-2.5 text-sm text-fg outline-none";
 
 type Board = Awaited<ReturnType<typeof adminBoard>>;
-type Tab = "titles" | "eps" | "featured" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
+type Tab = "titles" | "eps" | "featured" | "genres" | "req" | "rep" | "people" | "online" | "chat" | "codes" | "settings";
 
 const emptyTitle = (): TitleInput => ({
   slug: "",
@@ -224,6 +225,7 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
             ["titles", `เนื้อหา (${board?.titles.length ?? 0})`],
             ["eps", "ตอน"],
             ["featured", "แนะนำหน้าแรก"],
+            ["genres", "หมวดหมู่"],
             ["req", `ขอหนัง (${board?.requests.length ?? 0})`],
             ["rep", `แจ้งเสีย (${board?.reports.length ?? 0})`],
             ["people", `สมาชิก (${board?.members.length ?? 0})`],
@@ -439,6 +441,11 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
                   {withOption(GENRE_OPTIONS, form.genre).map((c) => <option key={c}>{c}</option>)}
                 </select>
               </label>
+              {form.id ? (
+                <div className="sm:col-span-2">
+                  <TitleGenrePicker key={form.id} titleId={form.id} onToast={onToast} />
+                </div>
+              ) : null}
               <label className="text-xs text-muted">ชนิดเรื่อง
                 <select className={field} value={form.kind} onChange={(e) => setForm({ ...form, kind: e.target.value })}>
                   {withOption(KIND_OPTIONS, form.kind).map((c) => <option key={c}>{c}</option>)}
@@ -773,6 +780,8 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
       ) : null}
 
       {tab === "featured" ? <AdminFeatured onToast={onToast} onChanged={onChanged} /> : null}
+
+      {tab === "genres" ? <AdminGenres onToast={onToast} onChanged={onChanged} /> : null}
 
       {tab === "online" ? <AdminOnlinePanel onToast={onToast} /> : null}
 

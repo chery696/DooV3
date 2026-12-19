@@ -12,6 +12,7 @@ import {
   videoJsonLd,
   websiteJsonLd,
   organizationJsonLd,
+  collectionPageJsonLd,
 } from "./jsonld.ts";
 import {
   buildMovieSitemapUrls,
@@ -20,6 +21,7 @@ import {
   buildSitemapIndex,
   buildSeriesSitemapUrls,
   buildUrlSet,
+  buildPagesSitemapUrls,
   chunkUrls,
   SITEMAP_MAX_URLS,
 } from "./feeds.ts";
@@ -75,6 +77,12 @@ describe("SEO config", () => {
     assert.equal(cfg.siteName, "MySite");
     assert.equal(cfg.gscVerificationToken, "v");
     assert.equal(absoluteUrl(cfg.siteUrl, "/movie/x"), "https://movies.example/movie/x");
+  });
+
+  it("falls back to the dev server port so dev share cards resolve", () => {
+    const cfg = getSiteConfig({});
+    assert.equal(cfg.siteUrl, "http://localhost:8080");
+    assert.equal(cfg.defaultOgImage, "http://localhost:8080/og.jpg");
   });
 
   it("normalizes only http/https URLs", () => {
@@ -274,5 +282,48 @@ describe("canonical route logic", () => {
     assert.equal(legacyTarget(cat.titles[0], 3), "/series/crash-landing/ep-3");
     assert.equal(lookupTitleBySlug(cat, "crash-landing").kind, "title");
     assert.equal(lookupTitleBySlug(cat, "old-hanuman").kind, "redirect");
+  });
+});
+
+describe("genre listing pages", () => {
+  it("adds the genre hub and every active genre page to the pages sitemap", () => {
+    const urls = buildPagesSitemapUrls("https://example.com", 3, 24, [{ slug: "drama", count: 30 }]);
+    const locs = urls.map((u) => u.loc);
+    assert.ok(locs.includes("https://example.com/genres"));
+    assert.ok(locs.includes("https://example.com/genre/drama"));
+    assert.ok(locs.includes("https://example.com/genre/drama?page=2"));
+  });
+
+  it("keeps only the genre hub in the sitemap when no genres exist", () => {
+    const urls = buildPagesSitemapUrls("https://example.com", 3, 24);
+    assert.equal(urls.filter((u) => u.loc.includes("/genre/")).length, 0);
+    assert.equal(urls.filter((u) => u.loc.endsWith("/genres")).length, 1);
+  });
+
+  it("builds a CollectionPage whose ItemList follows display order", () => {
+    const catalog = makeCatalog();
+    const jsonLd = collectionPageJsonLd({
+      siteUrl: "https://example.com",
+      name: "ดูซีรีส์พากย์ไทย",
+      url: "https://example.com/genre/series",
+      titles: catalog.titles,
+    });
+    assert.equal(jsonLd["@type"], "CollectionPage");
+    const list = jsonLd.mainEntity as { "@type": string; itemListElement: { position: number; url: string }[] };
+    assert.equal(list["@type"], "ItemList");
+    assert.equal(list.itemListElement[0].position, 1);
+    assert.equal(list.itemListElement[0].url, "https://example.com/series/crash-landing");
+    assert.equal(list.itemListElement[1].url, "https://example.com/movie/hanuman");
+  });
+
+  it("omits blank optional fields from the CollectionPage", () => {
+    const jsonLd = collectionPageJsonLd({
+      siteUrl: "https://example.com",
+      name: "ว่าง",
+      description: "   ",
+      url: "https://example.com/genre/empty",
+      titles: [],
+    });
+    assert.equal("description" in jsonLd, false);
   });
 });

@@ -190,10 +190,10 @@ export function ChatWidget({
             void load(true);
           }
         }}
-        className="fixed bottom-20 right-4 z-40 flex h-12 items-center gap-2 rounded-full bg-accent px-4 text-sm font-semibold text-on-accent shadow-lg lg:bottom-6"
+        className="fixed bottom-20 right-4 z-40 flex size-12 items-center justify-center gap-2 rounded-full bg-accent px-0 text-sm font-semibold text-on-accent shadow-lg sm:w-auto sm:px-4 lg:bottom-6"
       >
         {open ? <X className="size-4" /> : <MessageSquare className="size-4" />}
-        {open ? "ปิดแชท" : "แชทกับแอดมิน"}
+        <span className="hidden sm:inline">{open ? "ปิดแชท" : "แชทกับแอดมิน"}</span>
         {!open && unseen > 0 ? (
           <span className="grid min-w-5 place-items-center rounded-full bg-danger px-1 text-[10px] font-bold text-white">
             {unseen}

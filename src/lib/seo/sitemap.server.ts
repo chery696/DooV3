@@ -1,4 +1,6 @@
 import { getSiteConfig } from "./config";
+import { getPublicGenres } from "../genres/genre-store.server.ts";
+import { getSql } from "../db.ts";
 import {
   buildCategorySitemapUrls,
   buildMovieSitemapUrls,
@@ -91,7 +93,12 @@ export async function getPagesSitemap() {
   const hit = seoCacheGet(key);
   if (hit) return hit;
   const { config, catalog } = await catalogWithLastMod();
-  return seoCacheSet(key, buildUrlSet(buildPagesSitemapUrls(config.siteUrl, catalog.titles.length)), XML_TYPE);
+  const genres = await getPublicGenres(await getSql()).catch(() => []);
+  return seoCacheSet(
+    key,
+    buildUrlSet(buildPagesSitemapUrls(config.siteUrl, catalog.titles.length, undefined, genres)),
+    XML_TYPE,
+  );
 }
 
 export async function getRobots() {
