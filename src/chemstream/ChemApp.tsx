@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
 import {
@@ -54,15 +54,25 @@ import {
   saveProgress,
   sendReport as postReport,
   sendRequest as postRequest,
+  clearWatchHistory,
+  getWatchHistory,
+  recordView,
   toggleFlag,
   unlockTitle,
   type Mine,
+  type WatchHistoryRow,
 } from "./api";
 import { AuthPanel } from "./AuthPanel";
 import { AdminDesk } from "./AdminDesk";
 import { ChatWidget, VipRedeemCard } from "./UserExtras";
 import { VideoPlayer } from "./VideoPlayer";
 import { FeaturedCarousel } from "./FeaturedCarousel";
+import { ContinueShelf, type ContinueEntry } from "./ContinueShelf";
+import { buildContinueWatching, watchedPercent } from "@/lib/discovery/continue-watching";
+import { similarTitles } from "@/lib/discovery/similar";
+import { sortTrending } from "@/lib/discovery/trending";
+import { sameTitlePath } from "@/lib/discovery/watch-url";
+import { episodePath, isSeriesKind } from "@/lib/seo/paths";
 import type { FeaturedCard } from "@/lib/featured/featured-core";
 
 type View =
@@ -121,8 +131,11 @@ export function ChemApp({
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [report, setReport] = useState<ReportDraft>(null);
   const [playhead, setPlayhead] = useState<Record<string, number>>({});
+  const [history, setHistory] = useState<WatchHistoryRow[]>([]);
   const toastTimer = useRef<number | null>(null);
   const searchRef = useRef<HTMLInputElement>(null);
+  const viewedTitles = useRef<Set<number>>(new Set());
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (localStorage.getItem("cs_light") === "1") setLight(true);
@@ -154,6 +167,26 @@ export function ChemApp({
       })
       .catch(() => setMine(null));
   }, [session.isPending, session.user?.id]);
+
+  useEffect(() => {
+    const userId = session.user?.id;
+    if (session.isPending) return;
+    if (!userId) {
+      setHistory([]);
+      return;
+    }
+    void getWatchHistory()
+      .then(setHistory)
+      .catch(() => setHistory([]));
+  }, [session.isPending, session.user?.id]);
+
+  // One counted view per title per mount; the server dedupes per viewer per day.
+  useEffect(() => {
+    if (view.name !== "watch") return;
+    if (viewedTitles.current.has(view.id)) return;
+    viewedTitles.current.add(view.id);
+    void recordView({ data: { titleId: view.id } }).catch(() => {});
+  }, [view]);
 
   // Presence heartbeat: members via session cookie, guests via anon cookie.
   useEffect(() => {
@@ -240,10 +273,52 @@ export function ChemApp({
     toastTimer.current = window.setTimeout(() => setToastMsg(null), 2600);
   }
 
+  function refreshHistory() {
+    if (!session.user) return;
+    void getWatchHistory()
+      .then(setHistory)
+      .catch(() => {});
+  }
+
+  /**
+   * Keep the address bar on the canonical SEO path so refresh, Back and sharing
+   * all land on the same title. Episode switches replace the entry; moving to a
+   * different title (or home) pushes one, so Back behaves like a page change.
+   */
+  function syncUrl(next: View) {
+    if (next.name === "watch") {
+      const movie = movieById(catalog, next.id);
+      if (!movie?.slug) return;
+      const current = window.location.pathname;
+      const target = episodePath(movie.type, movie.slug, next.ep);
+      if (current === target) return;
+      const replace = sameTitlePath(current, target);
+      if (isSeriesKind(movie.type)) {
+        if (next.ep > 1) {
+          void navigate({
+            to: "/series/$slug/$",
+            params: { slug: movie.slug, _splat: `ep-${next.ep}` },
+            replace,
+          });
+        } else {
+          void navigate({ to: "/series/$slug", params: { slug: movie.slug }, replace });
+        }
+      } else {
+        void navigate({ to: "/movie/$slug", params: { slug: movie.slug }, replace });
+      }
+      return;
+    }
+    if (next.name === "home" && window.location.pathname !== "/") {
+      void navigate({ to: "/" });
+    }
+  }
+
   function go(next: View) {
+    if (view.name === "watch" && next.name !== "watch") refreshHistory();
     setView(next);
     setDrawer(false);
     window.scrollTo(0, 0);
+    syncUrl(next);
   }
 
   function requireLogin(): boolean {
@@ -401,6 +476,27 @@ export function ChemApp({
     }
   }
 
+  async function removeHistory(titleId: number) {
+    try {
+      await clearWatchHistory({ data: { titleId } });
+      setHistory((rows) => rows.filter((row) => row.titleId !== titleId));
+      toast("ลบออกจากประวัติแล้ว");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "ลบประวัติไม่สำเร็จ");
+    }
+  }
+
+  async function clearHistory() {
+    if (!window.confirm("ล้างประวัติการดูทั้งหมด?")) return;
+    try {
+      await clearWatchHistory({ data: {} });
+      setHistory([]);
+      toast("ล้างประวัติการดูแล้ว");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "ล้างประวัติไม่สำเร็จ");
+    }
+  }
+
   function openSearch() {
     if (view.name !== "home" && view.name !== "browse") go({ name: "home" });
     window.setTimeout(() => searchRef.current?.focus(), 50);
@@ -423,6 +519,23 @@ export function ChemApp({
   const visible = useMemo(
     () => filterMovies(catalog, browseCat, filters, query),
     [catalog, browseCat, filters, query],
+  );
+
+  const continueItems = useMemo<ContinueEntry[]>(
+    () =>
+      buildContinueWatching(history, { limit: 10 })
+        .map((row) => {
+          const movie = movieById(catalog, row.titleId);
+          return movie ? { movie, ep: row.ep, percent: row.percent } : null;
+        })
+        .filter((item): item is ContinueEntry => Boolean(item)),
+    [history, catalog],
+  );
+  const trending = useMemo(() => sortTrending(catalog, 8), [catalog]);
+  const watchedMovie = view.name === "watch" ? movieById(catalog, view.id) : undefined;
+  const similar = useMemo(
+    () => (watchedMovie ? similarTitles(catalog, watchedMovie, 8) : []),
+    [catalog, watchedMovie],
   );
 
   const unlocked = (movie: Movie) =>
@@ -567,6 +680,9 @@ export function ChemApp({
           {view.name === "home" || view.name === "browse" ? (
             <Library
               featured={view.name === "home" && !query && filtersClean}
+              continueItems={continueItems}
+              onContinue={(id, ep) => go({ name: "watch", id, ep })}
+              trending={trending}
               title={headingText}
               movies={visible}
               featuredItems={initialFeatured}
@@ -608,6 +724,8 @@ export function ChemApp({
               onUnlock={() => void unlock(movieById(catalog, view.id) as Movie)}
               onSaveSource={(raw) => void saveSource(movieById(catalog, view.id) as Movie, view.ep, raw)}
               canEditSource={Boolean(me?.role === "admin" && mine?.mfaEnabled)}
+              similar={similar}
+              onOpenSimilar={(id) => go({ name: "watch", id, ep: 1 })}
               onProgress={(sec) => {
                 setPlayhead((p) => ({ ...p, [`${view.id}:${view.ep}`]: sec }));
                 if (!session.user) return;
@@ -630,6 +748,10 @@ export function ChemApp({
                 vip={Boolean(mine?.vip)}
                 vipUntil={mine?.vipUntil ?? null}
                 desk={desk}
+                history={history}
+                onResume={(id, ep) => go({ name: "watch", id, ep })}
+                onRemoveHistory={(titleId) => void removeHistory(titleId)}
+                onClearHistory={() => void clearHistory()}
                 onOpen={(id) => go({ name: "watch", id, ep: 1 })}
                 onLogout={() => void logout()}
                 onAdmin={() => go({ name: "admin" })}
@@ -818,6 +940,9 @@ function Accordion({ open, setOpen, onPick }: { open: number; setOpen: (n: numbe
 
 function Library({
   featured,
+  continueItems,
+  onContinue,
+  trending,
   title,
   movies,
   featuredItems,
@@ -831,6 +956,9 @@ function Library({
   onRequest,
 }: {
   featured: boolean;
+  continueItems: ContinueEntry[];
+  onContinue: (id: number, ep: number) => void;
+  trending: Movie[];
   title: string;
   movies: Movie[];
   featuredItems: FeaturedCard[];
@@ -847,6 +975,7 @@ function Library({
     <div className="flex flex-col gap-4">
       <h1 className="sr-only">ดูหนัง ซีรีส์ พากย์ไทย/ซับไทย HD ฟรี</h1>
       {featured ? <FeaturedCarousel items={featuredItems} /> : null}
+      {featured ? <ContinueShelf items={continueItems} onOpen={onContinue} /> : null}
 
       <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
         <Select label="คลังหนัง" value={draft.cat} options={cats} onChange={(cat) => setDraft({ ...draft, cat })} />
@@ -868,6 +997,10 @@ function Library({
           ดูหมวดหมู่ทั้งหมด ›
         </Link>
       </div>
+
+      {featured && trending.length >= 4 ? (
+        <Shelf title="กำลังมาแรง" movies={trending} onOpen={onOpen} />
+      ) : null}
 
       <div className="flex items-end justify-between gap-3">
         <h2 className="text-lg font-bold">{title}</h2>
@@ -969,9 +1102,13 @@ function Watch({
   onUnlock,
   onSaveSource,
   canEditSource,
+  similar,
+  onOpenSimilar,
   onProgress,
 }: {
   seoLead?: ReactNode;
+  similar: Movie[];
+  onOpenSimilar: (id: number) => void;
   movie: Movie;
   ep: number;
   db: Persist;
@@ -1151,6 +1288,19 @@ function Watch({
         {movie.full}
       </section>
 
+      {/* The SEO page already renders its own related list; this is the fallback
+          for the in-app render before that route takes over. */}
+      {!seoLead && similar.length > 0 ? (
+        <section>
+          <h2 className="mb-3 font-bold">เรื่องที่เกี่ยวข้อง</h2>
+          <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 xl:grid-cols-4">
+            {similar.map((item) => (
+              <Card key={item.id} movie={item} onOpen={() => onOpenSimilar(item.id)} />
+            ))}
+          </div>
+        </section>
+      ) : null}
+
       {me?.role === "admin" && canEditSource ? (
         <form
           className="rounded-2xl border border-line bg-panel p-4"
@@ -1234,6 +1384,10 @@ function Profile({
   vip,
   vipUntil,
   desk,
+  history,
+  onResume,
+  onRemoveHistory,
+  onClearHistory,
   onOpen,
   onLogout,
   onAdmin,
@@ -1243,6 +1397,10 @@ function Profile({
   me: Account;
   db: Persist;
   catalog: Movie[];
+  history: WatchHistoryRow[];
+  onResume: (id: number, ep: number) => void;
+  onRemoveHistory: (titleId: number) => void;
+  onClearHistory: () => void;
   mfaEnabled: boolean;
   vip: boolean;
   vipUntil: string | null;
@@ -1280,6 +1438,52 @@ function Profile({
       ) : null}
       <Shelf title="เรื่องที่ชอบ" movies={likes} onOpen={onOpen} />
       <Shelf title="เก็บไว้ดูภายหลัง" movies={later} onOpen={onOpen} />
+      <section>
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <h2 className="font-bold">ประวัติการดู</h2>
+          {history.length > 0 ? (
+            <button type="button" className="text-xs text-danger underline-offset-4 hover:underline" onClick={onClearHistory}>
+              ล้างประวัติทั้งหมด
+            </button>
+          ) : null}
+        </div>
+        {history.length === 0 ? (
+          <p className="text-sm text-muted">ยังไม่มีประวัติการดู</p>
+        ) : (
+          <ul className="flex flex-col gap-2">
+            {history.map((row) => (
+              <li
+                key={`${row.titleId}:${row.ep}`}
+                className="flex items-center gap-3 rounded-xl border border-line bg-panel p-2"
+              >
+                <img src={row.poster} alt="" loading="lazy" className="h-16 w-11 rounded-lg object-cover" />
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold">{row.title}</p>
+                  <p className="mt-0.5 text-xs text-muted">
+                    ตอนที่ {row.ep} · ดูแล้ว {Math.round(watchedPercent(row.seconds, row.durationMinutes) * 100)}%
+                    {row.done ? " · ดูจบแล้ว" : ""}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="h-9 shrink-0 rounded-lg bg-accent px-3 text-xs font-semibold text-on-accent"
+                  onClick={() => onResume(row.titleId, row.ep)}
+                >
+                  เล่นต่อ
+                </button>
+                <button
+                  type="button"
+                  aria-label={`ลบ ${row.title} ออกจากประวัติ`}
+                  className="grid size-9 shrink-0 place-items-center rounded-lg border border-line text-muted hover:text-danger"
+                  onClick={() => onRemoveHistory(row.titleId)}
+                >
+                  <Trash2 className="size-4" />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
       <section>
         <h2 className="mb-3 font-bold">การแจ้งเตือน</h2>
         {!desk || desk.notices.length === 0 ? <p className="text-sm text-muted">ยังไม่มีการแจ้งเตือน</p> : (
