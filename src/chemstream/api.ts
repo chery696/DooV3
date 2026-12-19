@@ -37,7 +37,13 @@ import {
   startBackfill,
   type BackfillRunRow,
 } from "@/lib/og/og-queue.server";
-import { maskIp, ONLINE_WINDOW_MS } from "@/lib/presence/presence";
+import { ANON_COOKIE, isValidAnonId, maskIp, ONLINE_WINDOW_MS } from "@/lib/presence/presence";
+import {
+  clearWatchHistoryRows,
+  listWatchHistory,
+  recordTitleView,
+  type WatchHistoryRow,
+} from "@/lib/discovery/watch-history.server";
 import {
   enforceMemoryRateLimit,
   enforceRateLimit,
@@ -413,6 +419,7 @@ type Flat = {
   duration_minutes: number | null;
   is_vip: boolean | null;
   is_published: boolean | null;
+  view_count: number;
 };
 
 function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => boolean): Movie[] {
@@ -433,6 +440,7 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
         price: row.price,
         audio: row.audio ? row.audio.split(",").filter(Boolean) : [],
         score: Number(row.score),
+        viewCount: Number(row.view_count ?? 0),
         poster: row.poster,
         originalTitle: row.original_title || "",
         desc: row.blurb,
@@ -496,7 +504,8 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
 
 const TITLE_SQL = `
   select t.id, t.slug, t.title, t.year, t.kind, t.region, t.cat, t.genre, t.vip, t.price,
-         t.audio, t.score, t.poster, coalesce(t.original_title, '') as original_title,
+         t.audio, t.score, coalesce(t.view_count, 0) as view_count,
+         t.poster, coalesce(t.original_title, '') as original_title,
          t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
          e.id as ep_id, e.no as ep_no, e.dur, e.src, e.subtitle,
          coalesce(e.source_type, 'url') as source_type, coalesce(e.fallback_url, '') as fallback_url,
@@ -737,8 +746,74 @@ export const saveProgress = createServerFn({ method: "POST" })
     if (!episodeId) return { ok: false };
     await sql`
       insert into progress (user_id, episode_id, seconds) values (${context.userId}, ${episodeId}, ${data.seconds})
-      on conflict (user_id, episode_id) do update set seconds = excluded.seconds
+      on conflict (user_id, episode_id) do update set seconds = excluded.seconds, updated_at = now()
     `;
+    return { ok: true };
+  });
+
+export type { WatchHistoryRow };
+
+export const getWatchHistory = createServerFn({ method: "GET" })
+  .middleware([authMiddleware])
+  .handler(async ({ context }) => {
+    enforceMemoryRateLimit(`history:${context.userId}`, 120, 60);
+    const sql = await getSql();
+    return listWatchHistory(sql, context.userId);
+  });
+
+/**
+ * Stable key for one viewer per day: the session user when signed in, else the
+ * anonymous presence cookie. Without either there is nothing to dedupe on, so
+ * the view is skipped rather than counted on every refresh.
+ */
+async function viewerKey(userId: string | null): Promise<string | null> {
+  if (userId) return `u:${userId}`;
+  const { getRequest } = await import("@tanstack/react-start/server");
+  const header = getRequest()?.headers.get("cookie") ?? "";
+  for (const part of header.split(";")) {
+    const [name, ...rest] = part.trim().split("=");
+    if (name !== ANON_COOKIE) continue;
+    const value = decodeURIComponent(rest.join("=") || "");
+    return isValidAnonId(value) ? `a:${value}` : null;
+  }
+  return null;
+}
+
+/**
+ * Count a play for the trending row. `title_views` has a per-day unique key, so
+ * only the insert that actually created a row moves `titles.view_count`.
+ * Best-effort: a failure must never break the watch page.
+ */
+export const recordView = createServerFn({ method: "POST" })
+  .middleware([optionalAuth])
+  .validator((input: { titleId: number }) => ({
+    titleId: positiveInt(input.titleId, "รหัสเรื่องไม่ถูกต้อง"),
+  }))
+  .handler(async ({ context, data }) => {
+    const viewer = await viewerKey(context.userId);
+    if (!viewer) return { counted: false };
+    try {
+      const sql = await getSql();
+      return { counted: await recordTitleView(sql, data.titleId, viewer) };
+    } catch (err) {
+      console.error("[views] recordView failed:", err);
+      return { counted: false };
+    }
+  });
+
+/** Remove one title from the history, or the whole history when no id is sent. */
+export const clearWatchHistory = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { titleId?: number }) => {
+    const raw = input?.titleId;
+    if (raw == null) return {};
+    return { titleId: positiveInt(raw, "รหัสเรื่องไม่ถูกต้อง") };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    await requireActive(sql, context.userId);
+    await enforceRateLimit(sql, `history-clear:${context.userId}`, 30, 60);
+    await clearWatchHistoryRows(sql, context.userId, data.titleId);
     return { ok: true };
   });
 

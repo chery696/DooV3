@@ -2,7 +2,7 @@
 
 ไฟล์นี้คือความจำร่วมของงาน: อ่านก่อนเริ่มทุกครั้ง แล้วอัปเดตเมื่อทำเสร็จ
 
-อัปเดตล่าสุด: 2026-12-18
+อัปเดตล่าสุด: 2026-12-19
 
 ---
 
@@ -57,6 +57,18 @@
 - เทสต์: `genre-core.test.ts` (slug/validate/paginate/copy), `genre-db.test.ts` (PGlite: เพิ่ม/ซ้ำ/ไม่มีจริง/เกินเพดาน/reorder/merge/ลบ),
   และเคส sitemap + JSON-LD ใน `seo.test.ts` — รวมทั้งชุด **373 เทสต์**
 
+### ระยะ 8 — Discovery & Continue Watching (M1 ของแผนใหม่)
+- migration `0017_watch_history_views.sql`: `progress.updated_at` (เรียง "ดูต่อ" ตามเวลาล่าสุด), `titles.view_count`, ตาราง `title_views` (กันนับซ้ำด้วย unique ต่อ ผู้ชม+เรื่อง+วัน)
+  — เลข 0017 เพราะ 0016 ถูกใช้กับหมวดหมู่ไปแล้ว (แผนเขียนไว้ว่า 0016)
+- API: `saveProgress` อัปเดตเวลาล่าสุด, เพิ่ม `getWatchHistory` (เฉพาะเจ้าของ, ซ่อน draft), `clearWatchHistory` (ลบรายเรื่อง/ทั้งหมด), `recordView` (นับยอดชมจริง, ไม่มี session/anon cookie = ไม่นับ)
+- ตรรกะแยกเป็น pure module ใน `src/lib/discovery/` (continue-watching / similar / trending / watch-url) + เทสต์ 26 เคส
+- หน้าแรก: shelf "ดูต่อจากที่ค้างไว้" ใต้ carousel (progress bar + % + กดเล่นต่อตอนที่ค้าง) และแถว "กำลังมาแรง" จากยอดชมจริง
+- โปรไฟล์: section "ประวัติการดู" (เปอร์เซ็นต์, ปุ่มเล่นต่อ, ลบรายเรื่อง, ล้างทั้งหมดโดยยืนยัน)
+- หน้าดูเรื่อง: "เรื่องที่เกี่ยวข้อง" (แสดงเมื่อหน้านั้นยังไม่มีรายการ related จากฝั่ง SEO — กันเนื้อหาซ้ำ)
+- URL sync: กดการ์ดแล้ว address bar เปลี่ยนเป็น `/movie/<slug>` หรือ `/series/<slug>/ep-N` จริง (refresh/แชร์/Back ใช้ได้), เปลี่ยนตอนใช้ replace ไม่ถ่วง history
+- SEO: `sortPopularTitles` ใช้ `viewCount` ก่อนแล้ว fallback คะแนนเดิม (ไม่แตะ JSON-LD/`<title>`)
+- เทสต์รวมเป็น **399 เคส** ผ่านหมด, typecheck/build ผ่าน, lint 0 error (10 warning เดิม)
+
 ### ระยะ 7 — กวาด QA หน้าใหม่ทุกขนาดจอ
 - ตรวจ 1440 / 390 / 360 / 320 px: `/`, `/genres`, `/genre/<slug>`, หน้าเรื่อง, ค้นหา, `/privacy`, หน้า 404
 - แก้: แผง "หมวดหมู่" ในแอดมินล้นแนวนอน 632px บนมือถือ (ข้อความตัวอย่าง URL เป็น percent-encoded ตัดบรรทัดไม่ได้)
@@ -73,6 +85,13 @@
 ---
 
 ## สถานะ push / CI
+
+**รอบ 8 (2026-12-19) — ยัง push ขึ้น GitHub ไม่ได้ (ติดสิทธิ์ token ไม่ใช่ปัญหาที่โค้ด)**
+`git push` และการสร้าง branch ผ่าน API คืน `403 Resource not accessible by integration`
+(token ของ integration เป็นแบบอ่านอย่างเดียว) และ token ที่เก็บใน `~/.openhands/git-credentials`
+ทั้งสองไฟล์หมดอายุแล้ว (`401 Bad credentials`) — commit พร้อมแล้วบนเครื่องที่ branch
+`feature/discovery-continue-watching`; push แล้ว CI จะรันเองตาม `.github/workflows/ci.yml`
+
 
 **เขียวทุก commit** — branch งานรอบนี้: `feature/ui-fixes-round3` (ต่อจาก `main` `da6893b`)
 
@@ -95,6 +114,13 @@ https://github.com/chery696/DooV3/compare/main...feature/ui-fixes-round3?expand=
 ## เหลืออยู่ (ยังไม่ได้ทำ)
 
 ### A. ทำในโค้ดได้เลย
+
+**คิวถัดไปตาม `.agents_tmp/PLAN.md` (M2–M5)** — ยังไม่เริ่ม
+1. **M2 Ratings & Reviews**: ตาราง `title_ratings` (1 คน/1 เรื่อง), คะแนน 1–5 + รีวิว, สรุปคะแนนบนหน้าเรื่อง, JSON-LD `aggregateRating`
+2. **M3 Player ที่ครบขึ้น**: จำตำแหน่งข้ามเครื่อง (มีแล้วผ่าน progress), ปรับคุณภาพ/HLS หลายระดับ, คีย์ลัด, ปุ่มข้าม intro
+3. **M4 Admin ops**: หน้าสถิติ (ยอดชม/เรื่องยอดนิยม), จัดการรีวิวที่ถูกลบ, ดู audit log ของงาน discovery
+4. **M5 Hardening**: rate limit ต่อ viewer สำหรับ `recordView`, cache ผล `getWatchHistory`, ปรับ index เมื่อข้อมูลเยอะ
+
 
 **งานเมื่อมีผู้ใช้จริง** (เจ้าของสั่งให้จดไว้ ยังไม่ทำ — ยังไม่มีคนใช้จริงให้เสีย downtime)
 

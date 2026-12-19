@@ -24,6 +24,8 @@ export type SeoTitle = {
   genre: string;
   audio: string[];
   score: number;
+  /** Real plays (see `title_views`); missing on older fixtures means zero. */
+  viewCount?: number;
   poster: string;
   ogImage: string;
   /** Bumped on every rebuild; appended to the card URL to bust caches. */

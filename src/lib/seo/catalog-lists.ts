@@ -9,7 +9,13 @@ export function sortNewestTitles(titles: SeoTitle[]): SeoTitle[] {
 }
 
 export function sortPopularTitles(titles: SeoTitle[]): SeoTitle[] {
-  return [...titles].sort((a, b) => b.score - a.score || b.year - a.year || a.id - b.id);
+  return [...titles].sort(
+    (a, b) =>
+      (b.viewCount ?? 0) - (a.viewCount ?? 0) ||
+      b.score - a.score ||
+      b.year - a.year ||
+      a.id - b.id,
+  );
 }
 
 export function paginateTitles(titles: SeoTitle[], page: number, pageSize: number): {

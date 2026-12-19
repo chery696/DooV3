@@ -39,6 +39,8 @@ export type Movie = {
   price: number;
   audio: string[];
   score: number;
+  /** Real plays, counted once per viewer per day (see `title_views`). */
+  viewCount?: number;
   poster: string;
   /** Original (foreign) title; drives JSON-LD alternateName and share cards. */
   originalTitle?: string;
