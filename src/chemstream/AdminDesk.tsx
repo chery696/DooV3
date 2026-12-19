@@ -9,7 +9,9 @@ import {
 import {
   adminBoard,
   adminChat,
+  adminDeleteRating,
   adminResetPassword,
+  adminSetRatingHidden,
   adminSetVip,
   deleteComment,
   deleteNotice,
@@ -662,6 +664,31 @@ export function AdminDesk({ onToast, onChanged }: { onToast: (m: string) => void
                     {c.hidden ? "แสดง" : "ซ่อน"}
                   </button>
                   <button type="button" className="h-9 rounded-lg border border-danger px-3 text-xs text-danger" onClick={() => void run(() => deleteComment({ data: c.id }), "ลบคอมเม้นแล้ว")}>
+                    ลบ
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+          <h2 className="font-bold">รีวิว/คะแนนล่าสุด</h2>
+          <ul className="flex flex-col gap-2">
+            {(board?.ratings ?? []).length === 0 ? <li className="text-sm text-muted">ยังไม่มีรีวิว</li> : null}
+            {(board?.ratings ?? []).map((r) => (
+              <li key={r.id} className="flex items-start justify-between gap-3 rounded-xl border border-line bg-panel p-3 text-sm">
+                <p>
+                  <span className="font-semibold">{r.author}</span> · {r.title} ·{" "}
+                  <span className="text-gold">{"★".repeat(r.stars)}</span>
+                  {r.hidden ? " · ซ่อนอยู่" : ""}
+                  {r.spoiler ? " · สปอยล์" : ""}
+                  <br />
+                  <span className="text-xs text-muted">{r.time}</span>
+                  {r.review ? <><br />{r.review}</> : null}
+                </p>
+                <div className="flex shrink-0 gap-2">
+                  <button type="button" className="h-9 rounded-lg border border-line px-3 text-xs" onClick={() => void run(() => adminSetRatingHidden({ data: { id: r.id, hidden: !r.hidden } }), r.hidden ? "แสดงรีวิวแล้ว" : "ซ่อนรีวิวแล้ว")}>
+                    {r.hidden ? "แสดง" : "ซ่อน"}
+                  </button>
+                  <button type="button" className="h-9 rounded-lg border border-danger px-3 text-xs text-danger" onClick={() => void run(() => adminDeleteRating({ data: r.id }), "ลบรีวิวแล้ว")}>
                     ลบ
                   </button>
                 </div>

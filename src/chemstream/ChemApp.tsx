@@ -18,6 +18,7 @@ import {
   Search,
   Send,
   Shield,
+  Star,
   SunMedium,
   Trash2,
   TriangleAlert,
@@ -48,6 +49,9 @@ import {
   getMyData,
   getMyDesk,
   getSettings,
+  getTitleRatings,
+  rateTitle,
+  deleteMyRating,
   markDone as postDone,
   markNoticesRead,
   saveEpisode,
@@ -68,6 +72,7 @@ import { ChatWidget, VipRedeemCard } from "./UserExtras";
 import { VideoPlayer } from "./VideoPlayer";
 import { FeaturedCarousel } from "./FeaturedCarousel";
 import { ContinueShelf, type ContinueEntry } from "./ContinueShelf";
+import { formatAvg, type TitleRatings } from "@/lib/ratings/rating";
 import { buildContinueWatching, watchedPercent } from "@/lib/discovery/continue-watching";
 import { similarTitles } from "@/lib/discovery/similar";
 import { sortTrending } from "@/lib/discovery/trending";
@@ -110,6 +115,7 @@ export function ChemApp({
   const [catalog, setCatalog] = useState<Movie[]>(initialCatalog);
   const [mine, setMine] = useState<Mine | null>(null);
   const [comments, setComments] = useState<Persist["comments"]>({});
+  const [ratings, setRatings] = useState<Record<string, TitleRatings>>({});
   const [light, setLight] = useState(false);
   const [settings, setSettings] = useState<{
     ads: string;
@@ -221,6 +227,9 @@ export function ChemApp({
     if (view.name !== "watch") return;
     void getComments({ data: view.id })
       .then((rows) => setComments((c) => ({ ...c, [String(view.id)]: rows })))
+      .catch(() => {});
+    void getTitleRatings({ data: { titleId: view.id } })
+      .then((next) => setRatings((r) => ({ ...r, [String(view.id)]: next })))
       .catch(() => {});
   }, [view]);
 
@@ -354,6 +363,53 @@ export function ChemApp({
       toast(bucket === "likes" ? "อัปเดตหนังที่ชอบแล้ว" : "อัปเดตเก็บไว้ชมภายหลังแล้ว");
     } catch (e) {
       toast(e instanceof Error ? e.message : "บันทึกไม่สำเร็จ");
+    }
+  }
+
+
+  async function submitRating(id: number, input: { stars: number; review: string; spoiler: boolean }) {
+    if (!requireLogin()) return;
+    try {
+      const next = await rateTitle({ data: { titleId: id, ...input } });
+      setRatings((r) => ({ ...r, [String(id)]: next }));
+      setCatalog((list) =>
+        list.map((item) =>
+          item.id === id ? { ...item, ratingAvg: next.avg, ratingCount: next.count } : item,
+        ),
+      );
+      toast(next.mine ? "บันทึกคะแนนแล้ว" : "ลบคะแนนแล้ว");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "บันทึกคะแนนไม่สำเร็จ");
+    }
+  }
+
+  async function removeMyRating(id: number) {
+    if (!requireLogin()) return;
+    try {
+      const next = await deleteMyRating({ data: id });
+      setRatings((r) => ({ ...r, [String(id)]: next }));
+      setCatalog((list) =>
+        list.map((item) =>
+          item.id === id ? { ...item, ratingAvg: next.avg, ratingCount: next.count } : item,
+        ),
+      );
+      toast("ลบคะแนนของฉันแล้ว");
+    } catch (e) {
+      toast(e instanceof Error ? e.message : "ลบคะแนนไม่สำเร็จ");
+    }
+  }
+
+  async function loadMoreReviews(id: number) {
+    const current = ratings[String(id)];
+    const page = Math.ceil((current?.reviews.length ?? 0) / 20);
+    try {
+      const next = await getTitleRatings({ data: { titleId: id, page } });
+      setRatings((r) => ({
+        ...r,
+        [String(id)]: { ...next, reviews: [...(current?.reviews ?? []), ...next.reviews] },
+      }));
+    } catch {
+      toast("โหลดรีวิวเพิ่มไม่สำเร็จ");
     }
   }
 
@@ -720,6 +776,10 @@ export function ChemApp({
               }}
               onReport={() => setReport({ id: view.id, ep: view.ep })}
               onComment={(text) => void addComment(view.id, text)}
+              ratings={ratings[String(view.id)]}
+              onRate={(input) => void submitRating(view.id, input)}
+              onDeleteRating={() => void removeMyRating(view.id)}
+              onMoreReviews={() => void loadMoreReviews(view.id)}
               onDone={() => void markDone(view.id, view.ep)}
               onUnlock={() => void unlock(movieById(catalog, view.id) as Movie)}
               onSaveSource={(raw) => void saveSource(movieById(catalog, view.id) as Movie, view.ep, raw)}
@@ -1071,7 +1131,12 @@ function Card({ movie, onOpen }: { movie: Movie; onOpen: () => void }) {
       </span>
       <span className="block px-2.5 py-2.5">
         <span className="block truncate text-sm font-semibold">{movie.title}</span>
-        <span className="mt-0.5 block text-xs text-muted">{movie.type} · {movie.year} · {movie.score.toFixed(1)}</span>
+        <span className="mt-0.5 block text-xs text-muted">
+          {movie.type} · {movie.year} · {movie.score.toFixed(1)}
+          {movie.ratingCount && movie.ratingCount > 0 ? (
+            <span className="text-gold"> · ★ {formatAvg(movie.ratingAvg ?? 0)} ({movie.ratingCount})</span>
+          ) : null}
+        </span>
       </span>
     </button>
   );
@@ -1098,6 +1163,10 @@ function Watch({
   onLight,
   onReport,
   onComment,
+  ratings,
+  onRate,
+  onDeleteRating,
+  onMoreReviews,
   onDone,
   onUnlock,
   onSaveSource,
@@ -1120,6 +1189,10 @@ function Watch({
   onLight: () => void;
   onReport: () => void;
   onComment: (text: string) => void;
+  ratings?: TitleRatings;
+  onRate: (input: { stars: number; review: string; spoiler: boolean }) => void;
+  onDeleteRating: () => void;
+  onMoreReviews: () => void;
   onDone: () => void;
   onUnlock: () => void;
   onSaveSource: (raw: string) => void;
@@ -1174,7 +1247,17 @@ function Watch({
   const owner = db.session ?? "guest";
   const progress = db.progress[owner]?.[`${movie.id}:${playingNo}`] ?? 0;
   const [draft, setDraft] = useState("");
+  const [starDraft, setStarDraft] = useState(ratings?.mine?.stars ?? 0);
+  const [reviewDraft, setReviewDraft] = useState(ratings?.mine?.review ?? "");
+  const [spoilerDraft, setSpoilerDraft] = useState(ratings?.mine?.spoiler ?? false);
   const [source, setSource] = useState(sourceType === "url" ? raw : "");
+
+  // A finished save (or a fresh load) replaces the draft with the stored values.
+  useEffect(() => {
+    setStarDraft(ratings?.mine?.stars ?? 0);
+    setReviewDraft(ratings?.mine?.review ?? "");
+    setSpoilerDraft(ratings?.mine?.spoiler ?? false);
+  }, [ratings?.mine?.stars, ratings?.mine?.review, ratings?.mine?.spoiler]);
 
   useEffect(() => setSource(sourceType === "url" ? raw : ""), [raw, sourceType]);
 
@@ -1328,6 +1411,68 @@ function Watch({
         </form>
       ) : null}
 
+      <section className="rounded-2xl border border-line bg-panel p-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <h2 className="font-bold">คะแนนและรีวิว</h2>
+          {ratings && ratings.count > 0 ? (
+            <p className="text-sm text-muted">
+              <span className="font-bold text-gold">★ {formatAvg(ratings.avg)}</span> · {ratings.count} คนให้คะแนน
+            </p>
+          ) : (
+            <p className="text-sm text-muted">ยังไม่มีใครให้คะแนน — เป็นคนแรกได้เลย</p>
+          )}
+        </div>
+
+        <div className="mt-3 flex flex-col gap-2">
+          <StarPicker value={starDraft} onChange={setStarDraft} />
+          <textarea
+            className={clsx(field, "min-h-20")}
+            value={reviewDraft}
+            maxLength={1000}
+            onChange={(e) => setReviewDraft(e.target.value)}
+            placeholder={me ? "เล่ารีวิวสั้น ๆ (ไม่บังคับ)…" : "เข้าสู่ระบบเพื่อให้คะแนน"}
+          />
+          <label className="flex items-center gap-2 text-xs text-muted">
+            <input type="checkbox" checked={spoilerDraft} onChange={(e) => setSpoilerDraft(e.target.checked)} />
+            รีวิวนี้มีสปอยล์ (ซ่อนไว้จนกว่าคนอ่านจะกดเปิด)
+          </label>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              disabled={starDraft === 0}
+              className="inline-flex h-11 items-center gap-2 rounded-xl bg-accent px-4 font-semibold text-on-accent disabled:opacity-50"
+              onClick={() => onRate({ stars: starDraft, review: reviewDraft, spoiler: spoilerDraft })}
+            >
+              <Star className="size-4" /> {ratings?.mine ? "อัปเดตคะแนน" : "ส่งคะแนน"}
+            </button>
+            {ratings?.mine ? (
+              <button
+                type="button"
+                className="inline-flex h-11 items-center rounded-xl border border-line px-4 text-sm"
+                onClick={onDeleteRating}
+              >
+                ลบคะแนนของฉัน
+              </button>
+            ) : null}
+          </div>
+        </div>
+
+        <div className="mt-4 flex flex-col gap-2">
+          {ratings && ratings.reviews.length > 0 ? (
+            ratings.reviews.map((row) => <ReviewItem key={row.id} row={row} />)
+          ) : null}
+          {ratings && ratings.reviews.length < ratings.total ? (
+            <button
+              type="button"
+              className="h-10 self-start rounded-xl border border-line px-4 text-sm"
+              onClick={onMoreReviews}
+            >
+              ดูรีวิวเพิ่ม
+            </button>
+          ) : null}
+        </div>
+      </section>
+
       <section id="commentBox">
         <h2 className="mb-2 font-bold">คอมเม้นต์</h2>
         <textarea
@@ -1356,6 +1501,67 @@ function Watch({
           ))}
         </div>
       </section>
+    </article>
+  );
+}
+
+
+/** Read-only stars; empty stars stay visible so the row never shifts. */
+function Stars({ value, className }: { value: number; className?: string }) {
+  return (
+    <span className={clsx("tracking-tight", className)} aria-label={`${formatAvg(value)} จาก 5 ดาว`}>
+      {[1, 2, 3, 4, 5].map((n) => (
+        <span key={n} className={n <= Math.round(value) ? "text-gold" : "text-muted"}>
+          ★
+        </span>
+      ))}
+    </span>
+  );
+}
+
+function StarPicker({ value, onChange }: { value: number; onChange: (stars: number) => void }) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="ให้คะแนน 1 ถึง 5 ดาว">
+      {[1, 2, 3, 4, 5].map((n) => (
+        <button
+          key={n}
+          type="button"
+          aria-label={`${n} ดาว`}
+          aria-pressed={value === n}
+          className={clsx("text-2xl leading-none", n <= value ? "text-gold" : "text-muted hover:text-gold")}
+          onClick={() => onChange(n)}
+        >
+          ★
+        </button>
+      ))}
+      <span className="ml-2 text-sm text-muted">{value > 0 ? `${value}/5` : "ยังไม่ให้คะแนน"}</span>
+    </div>
+  );
+}
+
+function ReviewItem({ row }: { row: import("@/lib/ratings/rating").ReviewRow }) {
+  const [revealed, setRevealed] = useState(!row.spoiler);
+  return (
+    <article className="rounded-xl bg-panel-2 px-3 py-3 text-sm">
+      <p className="flex flex-wrap items-center gap-2">
+        <span className="font-semibold text-accent-2">{row.user}</span>
+        <Stars value={row.stars} className="text-xs" />
+        {row.mine ? <span className="rounded bg-accent px-1.5 py-0.5 text-xs text-on-accent">ของฉัน</span> : null}
+        <span className="text-xs text-muted">{row.time}</span>
+      </p>
+      {row.review ? (
+        revealed ? (
+          <p className="mt-1 whitespace-pre-line leading-relaxed">{row.review}</p>
+        ) : (
+          <button
+            type="button"
+            className="mt-1 rounded-lg border border-line px-3 py-1 text-xs text-muted"
+            onClick={() => setRevealed(true)}
+          >
+            ⚠ รีวิวนี้มีสปอยล์ — กดเพื่อแสดง
+          </button>
+        )
+      ) : null}
     </article>
   );
 }

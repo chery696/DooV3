@@ -17,6 +17,8 @@ type Row = {
   audio: string | null;
   score: number | null;
   view_count: number | null;
+  rating_avg: number | null;
+  rating_count: number | null;
   poster: string | null;
   og_image: string | null;
   og_image_version: number | null;
@@ -113,6 +115,8 @@ function toSeoTitle(rows: Row[]): SeoTitle {
     audio,
     score: Number(first.score || 0),
     viewCount: Number(first.view_count ?? 0),
+    ratingAvg: Number(first.rating_avg ?? 0),
+    ratingCount: Number(first.rating_count ?? 0),
     poster: first.poster || PLACEHOLDER_IMG,
     ogImage: first.og_image || "",
     ogImageVersion: Number(first.og_image_version ?? 0),
@@ -130,6 +134,10 @@ const PUBLIC_ROWS_SQL = `
   select t.id, t.slug, t.title, coalesce(t.original_title, '') as original_title,
          t.year, t.kind, t.region, t.cat, coalesce(t.parent_cat, '') as parent_cat, t.genre,
          t.audio, t.score, coalesce(t.view_count, 0) as view_count,
+         coalesce((select round(avg(r.stars)::numeric, 1) from title_ratings r
+                    where r.title_id = t.id and r.hidden = false), 0)::float8 as rating_avg,
+         coalesce((select count(*) from title_ratings r
+                    where r.title_id = t.id and r.hidden = false), 0)::int as rating_count,
          t.poster, coalesce(t.og_image, '') as og_image,
          coalesce(t.og_image_version, 0) as og_image_version, t.blurb, t.synopsis,
          coalesce(t.runtime, '') as runtime, t.status, t.created_at, t.updated_at,

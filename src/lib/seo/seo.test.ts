@@ -184,6 +184,26 @@ describe("JSON-LD + meta safety", () => {
     assert.equal(organizationJsonLd(ctx)["@type"], "Organization");
   });
 
+  it("publishes aggregateRating only when members actually rated", () => {
+    const ctx = { siteUrl: "https://example.com", siteName: "ChemStream+", logoUrl: "https://example.com/logo.png" };
+    const unrated = titleJsonLd(ctx, makeTitle(), "https://example.com/series/crash-landing");
+    assert.equal(unrated.aggregateRating, undefined);
+    assert.ok(!JSON.stringify(unrated).includes("aggregateRating"));
+
+    const rated = titleJsonLd(
+      ctx,
+      makeTitle({ ratingAvg: 4.3, ratingCount: 12 }),
+      "https://example.com/series/crash-landing",
+    );
+    assert.deepEqual(rated.aggregateRating, {
+      "@type": "AggregateRating",
+      ratingValue: 4.3,
+      ratingCount: 12,
+      bestRating: 5,
+      worstRating: 1,
+    });
+  });
+
   it("parses Thai/DB durations into ISO 8601", () => {
     assert.equal(parseDurationMinutes("1 ชม. 5 นาที"), 65);
     assert.equal(parseDurationMinutes("38 นาที"), 38);
