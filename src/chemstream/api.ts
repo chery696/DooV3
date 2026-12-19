@@ -45,6 +45,16 @@ import {
   type WatchHistoryRow,
 } from "@/lib/discovery/watch-history.server";
 import {
+  deleteRatingById,
+  listRecentRatings,
+  loadTitleRatings,
+  removeRating,
+  saveRating,
+  setRatingHidden,
+  REVIEW_PAGE_SIZE,
+} from "@/lib/ratings/rating.server";
+import { normalizeReview, validStars } from "@/lib/ratings/rating";
+import {
   enforceMemoryRateLimit,
   enforceRateLimit,
   enforceRequestMemoryRateLimit,
@@ -420,6 +430,8 @@ type Flat = {
   is_vip: boolean | null;
   is_published: boolean | null;
   view_count: number;
+  rating_avg: number;
+  rating_count: number;
 };
 
 function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => boolean): Movie[] {
@@ -441,6 +453,8 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
         audio: row.audio ? row.audio.split(",").filter(Boolean) : [],
         score: Number(row.score),
         viewCount: Number(row.view_count ?? 0),
+        ratingAvg: Number(row.rating_avg ?? 0),
+        ratingCount: Number(row.rating_count ?? 0),
         poster: row.poster,
         originalTitle: row.original_title || "",
         desc: row.blurb,
@@ -505,6 +519,10 @@ function groupTitles(rows: Flat[], reveal: (titleId: number, vip: boolean) => bo
 const TITLE_SQL = `
   select t.id, t.slug, t.title, t.year, t.kind, t.region, t.cat, t.genre, t.vip, t.price,
          t.audio, t.score, coalesce(t.view_count, 0) as view_count,
+         coalesce((select round(avg(r.stars)::numeric, 1) from title_ratings r
+                    where r.title_id = t.id and r.hidden = false), 0)::float8 as rating_avg,
+         coalesce((select count(*) from title_ratings r
+                    where r.title_id = t.id and r.hidden = false), 0)::int as rating_count,
          t.poster, coalesce(t.original_title, '') as original_title,
          t.blurb, t.synopsis, t.parent_cat, t.runtime, t.status,
          e.id as ep_id, e.no as ep_no, e.dur, e.src, e.subtitle,
@@ -694,6 +712,59 @@ export const addComment = createServerFn({ method: "POST" })
       });
     });
     return loadMine(sql, context.userId);
+  });
+
+export const getTitleRatings = createServerFn({ method: "POST" })
+  .middleware([optionalAuth])
+  .validator((input: { titleId: number; page?: number }) => ({
+    titleId: positiveInt(input.titleId, "รหัสเรื่องไม่ถูกต้อง"),
+    page: Math.max(0, Math.floor(Number(input.page ?? 0)) || 0),
+  }))
+  .handler(async ({ context, data }) =>
+    readOrFallback(
+      "getTitleRatings",
+      { avg: 0, count: 0, mine: null, reviews: [], total: 0 },
+      async () => {
+        const sql = await getSql();
+        return loadTitleRatings(sql, data.titleId, {
+          userId: context.userId,
+          limit: REVIEW_PAGE_SIZE,
+          offset: data.page * REVIEW_PAGE_SIZE,
+        });
+      },
+    ),
+  );
+
+export const rateTitle = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { titleId: number; stars: number; review?: string; spoiler?: boolean }) => {
+    const stars = validStars(input.stars);
+    if (!stars) throw new Error("ให้คะแนน 1–5 ดาว");
+    return {
+      titleId: positiveInt(input.titleId, "รหัสเรื่องไม่ถูกต้อง"),
+      stars,
+      review: normalizeReview(input.review),
+      spoiler: Boolean(input.spoiler),
+    };
+  })
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    await requireActive(sql, context.userId);
+    enforceMemoryRateLimit(`rating-burst:${context.userId}`, 10, 60);
+    await enforceRateLimit(sql, `rating:${context.userId}`, 60, 3600);
+    await saveRating(sql, { userId: context.userId, ...data });
+    return loadTitleRatings(sql, data.titleId, { userId: context.userId });
+  });
+
+export const deleteMyRating = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((titleId: number) => positiveInt(titleId, "รหัสเรื่องไม่ถูกต้อง"))
+  .handler(async ({ context, data: titleId }) => {
+    const sql = await getSql();
+    await requireActive(sql, context.userId);
+    await enforceRateLimit(sql, `rating-delete:${context.userId}`, 60, 3600);
+    await removeRating(sql, context.userId, titleId);
+    return loadTitleRatings(sql, titleId, { userId: context.userId });
   });
 
 export const markDone = createServerFn({ method: "POST" })
@@ -1597,6 +1668,36 @@ export const setCommentHidden = createServerFn({ method: "POST" })
     return { ok: true };
   });
 
+export const adminSetRatingHidden = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((input: { id: number; hidden: boolean }) => ({
+    id: positiveInt(input.id, "ไม่พบรีวิว"),
+    hidden: Boolean(input.hidden),
+  }))
+  .handler(async ({ context, data }) => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    await setRatingHidden(sql, data.id, data.hidden);
+    await writeAudit(sql, {
+      actorId: context.userId,
+      action: data.hidden ? "rating.hide" : "rating.show",
+      target: `rating:${data.id}`,
+    });
+    return { ok: true };
+  });
+
+export const adminDeleteRating = createServerFn({ method: "POST" })
+  .middleware([authMiddleware])
+  .validator((id: number) => positiveInt(id, "ไม่พบรีวิว"))
+  .handler(async ({ context, data: id }) => {
+    const sql = await getSql();
+    await requireAdmin(sql, context.userId);
+    enforceMemoryRateLimit(`admin-rating:${context.userId}`, 120, 60);
+    await deleteRatingById(sql, id);
+    await writeAudit(sql, { actorId: context.userId, action: "rating.delete", target: `rating:${id}` });
+    return { ok: true };
+  });
+
 export const sendNotice = createServerFn({ method: "POST" })
   .middleware([authMiddleware])
   .validator((input: { userId: string; body: string }) => {
@@ -2376,6 +2477,7 @@ export const adminBoard = createServerFn({ method: "GET" })
       from comments c join titles t on t.id = c.title_id
       order by c.id desc limit 40
     `;
+    const ratings = await listRecentRatings(sql, 40);
     const notices = await sql<{ id: number; user_id: string; body: string; read: boolean; time: string }>`
       select id, user_id, body, read, to_char(created_at, 'DD/MM/YYYY HH24:MI') as time
       from notices order by id desc limit 40
@@ -2424,6 +2526,7 @@ export const adminBoard = createServerFn({ method: "GET" })
       reports,
       members,
       comments,
+      ratings,
       notices,
       redirects,
       settings: Object.fromEntries(settings.map((s) => [s.key, s.value])),

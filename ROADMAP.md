@@ -109,14 +109,33 @@ job `quality` ผ่านทุก step: Checkout → npm ci → Typecheck → 
 https://github.com/chery696/DooV3/compare/main...feature/ui-fixes-round3?expand=1
 (PR #1 เดิมเป็นของรอบก่อนบน branch `feature/ci-featured-carousel-og`)
 
+### ระยะ 9 — Ratings & Reviews (M2 ของแผนใหม่)
+
+**ทำแล้ว**
+- ตาราง `title_ratings` (`migrations/0018_ratings.sql`): 1 คนให้คะแนนได้ 1 ครั้ง/เรื่อง,
+  `stars` 1–5, รีวิวไม่บังคับ, `spoiler`, `hidden` สำหรับงาน moderation, FK cascade กับ `titles`
+- `src/lib/ratings/rating.ts` — ฟังก์ชันบริสุทธิ์ (`normalizeReview`, `aggregateRatings`, `formatAvg`, `validStars`)
+- `src/lib/ratings/rating.server.ts` — ชั้น SQL (`loadTitleRatings`, `saveRating`, `removeRating`, `setRatingHidden`, `deleteRatingById`, `listRecentRatings`)
+- Server functions ใน `src/chemstream/api.ts`: `getTitleRatings` (public, มี `mine` เมื่อล็อกอิน),
+  `rateTitle` / `deleteMyRating` (สมาชิก, มี rate limit), `adminSetRatingHidden` / `adminDeleteRating` (แอดมิน + audit log)
+- หน้าเรื่อง: กล่อง "คะแนนและรีวิว" — ดาว 1–5, ช่องรีวิว, ติ๊กสปอยล์ (ซ่อนจนกดเปิด), ปุ่มลบคะแนนของฉัน, ปุ่มโหลดรีวิวเพิ่ม
+- การ์ดหนังแสดง `★ 4.3 (12)` เมื่อมีคนให้คะแนนแล้ว
+- AdminDesk → แท็บภาพรวม: รายการ "รีวิว/คะแนนล่าสุด" ซ่อน/แสดง/ลบได้
+- SEO: JSON-LD `aggregateRating` ออกเฉพาะเมื่อมีคะแนนจริง (ไม่แต่งคะแนนปลอม)
+- เทสต์: `rating.test.ts` (9), `rating.server.test.ts` (PGlite 9), `seo.test.ts` +1 — รวมชุดเต็ม 418 เทสต์
+
+**เหลือ (จดไว้ ยังไม่ทำ)**
+- หน้าคะแนนแบบเต็ม (แยกหน้า `/title/:slug/reviews`) + เรียงตาม "มีประโยชน์สุด"
+- แจ้งเตือนเจ้าของเรื่องเมื่อมีรีวิวใหม่ (ยังไม่มีระบบแจ้งเตือนนอกเว็บ)
+
 ---
 
 ## เหลืออยู่ (ยังไม่ได้ทำ)
 
 ### A. ทำในโค้ดได้เลย
 
-**คิวถัดไปตาม `.agents_tmp/PLAN.md` (M2–M5)** — ยังไม่เริ่ม
-1. **M2 Ratings & Reviews**: ตาราง `title_ratings` (1 คน/1 เรื่อง), คะแนน 1–5 + รีวิว, สรุปคะแนนบนหน้าเรื่อง, JSON-LD `aggregateRating`
+**คิวถัดไปตาม `.agents_tmp/PLAN.md` (M3–M5)** — ยังไม่เริ่ม
+1. ~~**M2 Ratings & Reviews**~~ ✅ ทำแล้ว (ดูหัวข้อ "ระยะ 9" ด้านบน)
 2. **M3 Player ที่ครบขึ้น**: จำตำแหน่งข้ามเครื่อง (มีแล้วผ่าน progress), ปรับคุณภาพ/HLS หลายระดับ, คีย์ลัด, ปุ่มข้าม intro
 3. **M4 Admin ops**: หน้าสถิติ (ยอดชม/เรื่องยอดนิยม), จัดการรีวิวที่ถูกลบ, ดู audit log ของงาน discovery
 4. **M5 Hardening**: rate limit ต่อ viewer สำหรับ `recordView`, cache ผล `getWatchHistory`, ปรับ index เมื่อข้อมูลเยอะ

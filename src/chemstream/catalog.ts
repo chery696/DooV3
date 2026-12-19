@@ -41,6 +41,10 @@ export type Movie = {
   score: number;
   /** Real plays, counted once per viewer per day (see `title_views`). */
   viewCount?: number;
+  /** Member rating average (1–5, one decimal) over visible rows only. */
+  ratingAvg?: number;
+  /** How many members rated the title; 0 means "no score yet". */
+  ratingCount?: number;
   poster: string;
   /** Original (foreign) title; drives JSON-LD alternateName and share cards. */
   originalTitle?: string;

@@ -26,6 +26,10 @@ export type SeoTitle = {
   score: number;
   /** Real plays (see `title_views`); missing on older fixtures means zero. */
   viewCount?: number;
+  /** Member rating average (1–5); 0 when nobody rated yet. */
+  ratingAvg?: number;
+  /** Number of visible member ratings — JSON-LD only emits a rating above zero. */
+  ratingCount?: number;
   poster: string;
   ogImage: string;
   /** Bumped on every rebuild; appended to the card URL to bust caches. */

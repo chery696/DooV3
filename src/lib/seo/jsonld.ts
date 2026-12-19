@@ -207,7 +207,17 @@ export function titleJsonLd(ctx: Ctx, title: SeoTitle, canonical: string): JsonL
     numberOfEpisodes: series ? title.episodes.length : undefined,
     subtitleLanguage: subtitleValue(subtitles),
     productionCompany: undefined,
-    // aggregateRating is intentionally omitted: no persisted user rating table exists.
+    // Only real, member-supplied scores are published — never a fabricated one.
+    aggregateRating:
+      (title.ratingCount ?? 0) > 0
+        ? {
+            "@type": "AggregateRating",
+            ratingValue: title.ratingAvg ?? 0,
+            ratingCount: title.ratingCount,
+            bestRating: 5,
+            worstRating: 1,
+          }
+        : undefined,
   });
 }
 
